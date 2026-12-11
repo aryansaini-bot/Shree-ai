@@ -2,105 +2,94 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Shree AI // Protocol v1.0</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SHREE AI PROTOCOL</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <canvas id="hudCanvas"></canvas>
 
-  <div class="hud-app">
-    <header class="hud-header">
-      <div>
-        <div class="brand-title">SHREE AI PROTOCOL v1.0</div>
-        <div id="hudClock" class="hud-clock">--:--:--</div>
+  <div class="hud-container">
+    <!-- Top Telemetry Bar -->
+    <header class="hud-topbar">
+      <div class="brand-box">
+        <span class="pulse-dot"></span>
+        <span class="brand-title">SHREE PROTOCOL v2.0</span>
+        <span id="hudClock" class="hud-clock">00:00:00</span>
       </div>
-      <div class="header-right">
-        <span id="dadBadge" class="badge dad-active">DAD PRIORITY</span>
+      <div id="telemetryStrip" class="telemetry-strip">
+        <span id="batStat">BAT: --%</span>
+        <span id="netStat">NET: ONLINE</span>
+        <span id="memStat">MEM: 0</span>
       </div>
     </header>
 
-    <div class="mode-switch">
-      <button id="modeOrbBtn" class="mode-btn" type="button">CORE ORB</button>
-      <button id="modeShreeBtn" class="mode-btn active" type="button">SHREE 12Y</button>
-      <button id="voiceModeBtn" class="mode-btn" type="button">VOICE: DAD (ON)</button>
+    <!-- Mode & Voice Controls -->
+    <div class="control-row">
+      <button id="modeOrbBtn" class="hud-btn active">CORE ORB</button>
+      <button id="modeShreeBtn" class="hud-btn">SHREE</button>
+      <button id="voiceModeBtn" class="hud-btn">VOICE: ON</button>
     </div>
 
-    <section id="shreeHologram" class="live-photo-stage">
-      <div class="holo-ring"></div>
-      <div id="livePhotoWrapper" class="live-photo-wrapper">
-        <img id="shreePhotoImg" class="shree-photo" src="shree.jpg" alt="Shree AI" />
-        <div id="lipSyncOverlay" class="lip-sync-overlay" aria-hidden="true">
-          <span class="lip-mouth"></span>
+    <!-- Central Core: Reactive Particle Orb + Living Avatar -->
+    <main class="core-stage">
+      <div id="orbWrapper" class="orb-wrapper">
+        <canvas id="orbCanvas" width="260" height="260"></canvas>
+        <div id="moodEyes" class="mood-eyes neutral">
+          <span class="eye left"></span>
+          <span class="eye right"></span>
         </div>
       </div>
-    </section>
 
-    <section id="replyCard" class="glass-card reply-card" title="Tap to toggle text">
-      <div class="reply-top-row">
-        <div id="activeSkillTag" class="card-kicker">SKILL: READY // DAD LISTENER</div>
-        <span id="subtitlesToggleHint" class="subtitle-hint">SUBTITLES: OFF (TAP)</span>
+      <div id="shreeHologram" class="shree-hologram orb-hidden">
+        <div id="livePhotoWrapper" class="avatar-ring">
+          <img id="shreeAvatarImg" src="shree_avatar.png" alt="Shree" onerror="this.style.display='none'" />
+          <div class="mouth-bar"></div>
+        </div>
       </div>
-      <p id="speechText" class="speech-text hidden">"Hi! Shree online hai. Bataiye aaj kya build ya research karna hai?"</p>
-    </section>
+    </main>
 
-    <section class="glass-card">
-      <div class="card-header">04 // DESIGN & VISUALS</div>
-      <div class="skill-chips" data-group="design">
-        <span>UI UX Pro Max</span>
-        <span>Taste</span>
-        <span>Archify</span>
-        <span>Impeccable</span>
-        <span>PPT Master</span>
-        <span>Diagram Design</span>
+    <!-- Reply & Subtitles Card -->
+    <section id="replyCard" class="glass-card reply-card">
+      <div class="card-header">
+        <span id="activeSkillTag" class="skill-tag">SKILL: READY // SHREE</span>
+        <span id="subtitlesToggleHint" class="hint-tag">SUBTITLES: ON (TAP)</span>
       </div>
+      <p id="speechText" class="speech-text">"System ready. Bolo kya karna hai?"</p>
     </section>
 
-    <section class="glass-card">
-      <div class="card-header">05 // WRITING + VIDEO</div>
-      <div class="skill-chips" data-group="writing">
-        <span>Anthropic Skills</span>
-        <span>OpenMontage</span>
-        <span>HyperFrames</span>
-        <span>Humanizer</span>
-        <span>I Have ADHD</span>
-        <span>Marketing Skills</span>
+    <!-- In-HUD Media / YouTube Player -->
+    <section id="mediaPanel" class="glass-card media-panel hidden">
+      <div class="card-header">
+        <span id="mediaTitle" class="skill-tag">IN-HUD MEDIA PLAYER</span>
+        <button id="closeMediaBtn" class="mini-btn">CLOSE</button>
+      </div>
+      <div class="media-frame-wrap">
+        <iframe id="mediaFrame" src="" allow="autoplay; encrypted-media" allowfullscreen></iframe>
       </div>
     </section>
 
-    <section class="glass-card routing-card">
-      <div class="card-header">VOICEPRINT ROUTING</div>
-      <div class="routing-row">
-        <span>Dad Profile:</span>
-        <strong>ACTIVE (Default)</strong>
+    <!-- Dynamic Skills Rack -->
+    <section class="glass-card skills-card">
+      <div class="card-header">
+        <span class="skill-tag">ACTIVE MODULES & INGESTED SKILLS</span>
       </div>
-      <div class="routing-row">
-        <span>Mom Profile:</span>
-        <strong id="momProfileStatus">Slot Ready</strong>
-      </div>
-      <div class="routing-row">
-        <span>Mom Voice Slot:</span>
-        <strong id="momVoiceSlot">Pending Enrollment</strong>
-      </div>
-      <div class="routing-row">
-        <span>Phone Control:</span>
-        <strong id="phoneControlStatus">DAD LOCKED</strong>
+      <div id="skillChipsContainer" class="skill-chips">
+        <span data-cmd="system scan">System Scan</span>
+        <span data-cmd="memory status">Ironclad Memory</span>
+        <span data-cmd="browser autopilot">Browser Autopilot</span>
+        <span data-cmd="tracker status">Smart Tracker</span>
       </div>
     </section>
 
+    <!-- Bottom Command Bar -->
     <footer class="command-bar">
-      <button id="micBtn" class="mic-btn" type="button">MIC</button>
-      <input
-        id="commandInput"
-        type="text"
-        placeholder="Command bolo ya yahan likho..."
-        autocomplete="off"
-      />
-      <button id="sendBtn" class="send-btn" type="button">SEND</button>
+      <button id="micBtn" class="mic-btn">MIC</button>
+      <input id="commandInput" type="text" placeholder="Command bolo ya yahan likho..." autocomplete="off" />
+      <button id="sendBtn" class="send-btn">SEND</button>
     </footer>
   </div>
 
   <script src="app.js"></script>
 </body>
-  
 </html>
