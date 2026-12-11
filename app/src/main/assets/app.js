@@ -428,8 +428,7 @@ function triggerAndroidAction(type, target) {
       return Boolean(window.ShreeAndroidBridge.clickText(target));
     }
     if (typeof window.ShreeAndroidBridge.executeAction === "function") {
-      window.ShreeAndroidBridge.executeAction(JSON.stringify({ type, target }));
-      return true;
+      return Boolean(window.ShreeAndroidBridge.executeAction(JSON.stringify({ type, target })));
     }
   }
   return false;
@@ -636,8 +635,11 @@ async function handleCommand(rawText) {
       camera: "com.android.camera",
       chrome: "com.android.chrome"
     };
-    triggerAndroidAction("OPEN_APP", pkgMap[appTarget.toLowerCase()] || appTarget);
-    speakResponse(`${appTarget} khol rahi hoon.`, "PHONE CONTROL");
+    const opened = triggerAndroidAction("OPEN_APP", pkgMap[appTarget.toLowerCase()] || appTarget);
+    speakResponse(
+      opened ? `${appTarget} khol rahi hoon.` : `${appTarget} open nahi ho paya. Android bridge ya package check karein.`,
+      "PHONE CONTROL"
+    );
     return;
   }
 
@@ -650,8 +652,8 @@ async function handleCommand(rawText) {
 
   if (lower.startsWith("call ")) {
     const num = input.replace(/^call\s+/i, "").trim();
-    triggerAndroidAction("MAKE_CALL", num);
-    speakResponse(`${num} call kar rahi hoon.`, "PHONE CONTROL");
+    const ok = triggerAndroidAction("MAKE_CALL", num);
+    speakResponse(ok ? `${num} call kar rahi hoon.` : "Call bridge available nahi hai.", "PHONE CONTROL");
     return;
   }
 
