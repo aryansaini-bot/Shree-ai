@@ -1,9 +1,19 @@
 const SHREE_API_KEY_STORAGE = "Gemini SHREE_API_KEY_STORAGE";
 const SHREE_PROVIDER_STORAGE = "SHREE_API_PROVIDER";
+const SHREE_GEMINI_MODEL_STORAGE = "SHREE_GEMINI_MODEL";
+const SHREE_OPENAI_MODEL_STORAGE = "SHREE_OPENAI_MODEL";
 const SHREE_EMBEDDED_API_KEY = "AQ.Ab8RN6IzTiOkIH_G8zReKaODLytYAb0vJJF7P9xZxso5IgCUfg";
-const SHREE_GEMINI_MODEL = "gemini-2.5-flash";
-const SHREE_OPENAI_MODEL = "gpt-4o-mini";
+const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+const DEFAULT_OPENAI_MODEL = "gpt-4o-mini";
 const FOCUS_MODE_STORAGE = "SHREE_FOCUS_AVATAR_ONLY";
+
+const SELF_UPDATE_CONFIG = {
+  owner: "aryansaini-bot",
+  repo: "Shree-ai",
+  branch: "main",
+  targetPath: "app/src/main/assets/app.js",
+  tokenStorageKey: "SHREE_GITHUB_PAT"
+};
 
 const SHREE_SYSTEM_PROMPT =
   "Tum Shree ho. Har baat mein 'Dad' ya kisi ka naam mat lo. Sirf jab zaroorat ho tabhi address karo aur tab bhi sirf 'Dad' bolo. Seedha, short aur kaam ka jawab do.";
@@ -21,6 +31,8 @@ const STATE = {
   speakTimer: null,
   lastDadAddressAt: 0
 };
+
+let pendingSelfUpdate = null;
 
 const speechTextEl = document.getElementById("speechText");
 const replyCardEl = document.getElementById("replyCard");
@@ -89,6 +101,41 @@ function setShreeApiKey(key) {
   return provider;
 }
 
+function getActiveModel(provider) {
+  if (provider === "openai") {
+    return (localStorage.getItem(SHREE_OPENAI_MODEL_STORAGE) || DEFAULT_OPENAI_MODEL).trim();
+  }
+  return (localStorage.getItem(SHREE_GEMINI_MODEL_STORAGE) || DEFAULT_GEMINI_MODEL).trim();
+}
+
+function setActiveModel(modelName) {
+  const cleanModel = (modelName || "").trim();
+  if (!cleanModel) return null;
+
+  const currentKey = getShreeApiKey();
+  const provider = currentKey
+    ? getShreeProvider(currentKey)
+    : (/^gpt-|^o[134]-|^chatgpt/i.test(cleanModel) ? "openai" : "gemini");
+
+  if (provider === "openai") {
+    localStorage.setItem(SHREE_OPENAI_MODEL_STORAGE, cleanModel);
+  } else {
+    localStorage.setItem(SHREE_GEMINI_MODEL_STORAGE, cleanModel);
+  }
+
+  return { provider, model: cleanModel };
+}
+
+function getGitHubToken() {
+  return (localStorage.getItem(SELF_UPDATE_CONFIG.tokenStorageKey) || "").trim();
+}
+
+function setGitHubToken(token) {
+  if (!token || !token.trim()) return false;
+  localStorage.setItem(SELF_UPDATE_CONFIG.tokenStorageKey, token.trim());
+  return true;
+}
+
 function updateClock() {
   if (!hudClockEl) return;
   const now = new Date();
@@ -151,9 +198,8 @@ function setLipSyncActive(active, durationMs = 2600) {
 function formatSpeechWithoutFiller(text, needDadAddress = false) {
   let out = cleanLabelText((text || "").trim());
 
-  // Baar-baar aane wale naam ya "Dad" ka prefix hatao
   out = out.replace(/^(hi|hello|hey|haan|ji|samajh\s+gayi)?\s*(dad|aryan\s*saini|aryan)\s*[,:-]?\s*/i, "");
-  out = out.replace(/\s*\(\s*(aryan\s*saini|aryan|dad)\s*\)/gi, "");
+  out = out.replace(/\s*\(\s*(aryan\s*saini\vert{}aryan\vert{}dad)\s*\)/gi, "");
 
   if (needDadAddress) {
     const now = Date.now();
@@ -262,8 +308,8 @@ function triggerAndroidAction(type, target) {
   return false;
 }
 
-async function callGeminiApi(apiKey, promptText) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${SHREE_GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
+async function callGeminiApi(apiKey, model, promptText) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const response = await fetch(url, {
     method: "POST",
@@ -282,7 +328,12 @@ async function callGeminiApi(apiKey, promptText) {
   });
 
   if (!response.ok) {
-    throw new Error(`Gemini HTTP ${response.status}`);
+    let errDetail = `HTTP ${response.status}`;
+    try {
+      const errJson = await response.json();
+      if (errJson?.error?.message) errDetail += `: ${errJson.error.message}`;
+    } catch (_) {}
+    throw new Error(`Gemini ${errDetail}`);
   }
 
   const data = await response.json();
@@ -294,7 +345,7 @@ async function callGeminiApi(apiKey, promptText) {
   );
 }
 
-async function callOpenAiApi(apiKey, promptText) {
+async function callOpenAiApi(apiKey, model, promptText) {
   const response = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -302,7 +353,7 @@ async function callOpenAiApi(apiKey, promptText) {
       Authorization: `Bearer ${apiKey}`
     },
     body: JSON.stringify({
-      model: SHREE_OPENAI_MODEL,
+      model,
       messages: [
         { role: "system", content: SHREE_SYSTEM_PROMPT },
         { role: "user", content: promptText }
@@ -311,7 +362,12 @@ async function callOpenAiApi(apiKey, promptText) {
   });
 
   if (!response.ok) {
-    throw new Error(`OpenAI HTTP ${response.status}`);
+    let errDetail = `HTTP ${response.status}`;
+    try {
+      const errJson = await response.json();
+      if (errJson?.error?.message) errDetail += `: ${errJson.error.message}`;
+    } catch (_) {}
+    throw new Error(`OpenAI ${errDetail}`);
   }
 
   const data = await response.json();
@@ -326,10 +382,101 @@ async function askShreeAI(promptText) {
   }
 
   const provider = getShreeProvider(apiKey);
+  const model = getActiveModel(provider);
+
   if (provider === "openai") {
-    return await callOpenAiApi(apiKey, promptText);
+    return await callOpenAiApi(apiKey, model, promptText);
   }
-  return await callGeminiApi(apiKey, promptText);
+  return await callGeminiApi(apiKey, model, promptText);
+}
+
+async function proposeSelfModification(instructionText) {
+  const patchPrompt =
+    `Modify Shree's code (${SELF_UPDATE_CONFIG.targetPath}) for request: "${instructionText}". ` +
+    `Return ONLY valid JSON with keys "summary" (short Hinglish summary) and "updatedCode" (full updated JS code). No markdown fences.`;
+
+  const rawReply = await askShreeAI(patchPrompt);
+  if (!rawReply) return false;
+
+  const cleaned = rawReply.replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/```$/i, "").trim();
+  const parsed = JSON.parse(cleaned);
+
+  if (!parsed || typeof parsed.updatedCode !== "string" || parsed.updatedCode.length < 100) {
+    throw new Error("Invalid patch format");
+  }
+
+  pendingSelfUpdate = {
+    summary: parsed.summary || "Code update taiyar hai.",
+    updatedCode: parsed.updatedCode,
+    createdAt: Date.now()
+  };
+
+  speakResponse(`${pendingSelfUpdate.summary} Kya main ise apply kar doon?`, "SELF UPDATE");
+  return true;
+}
+
+async function applyApprovedSelfUpdate() {
+  if (!pendingSelfUpdate) {
+    speakResponse("Koi pending self-update nahi hai.", "SELF UPDATE");
+    return false;
+  }
+
+  if (window.ShreeAndroidBridge && typeof window.ShreeAndroidBridge.writeAssetFile === "function") {
+    const ok = Boolean(
+      window.ShreeAndroidBridge.writeAssetFile(
+        SELF_UPDATE_CONFIG.targetPath,
+        pendingSelfUpdate.updatedCode
+      )
+    );
+    if (ok) {
+      pendingSelfUpdate = null;
+      speakResponse("Update apply ho gaya hai. Reload kar rahi hoon.", "SELF UPDATE");
+      setTimeout(() => window.location.reload(), 900);
+      return true;
+    }
+  }
+
+  const token = getGitHubToken();
+  if (!token) {
+    speakResponse("GitHub token set nahi hai. 'set gh token <token>' se set karein.", "SELF UPDATE");
+    return false;
+  }
+
+  const apiUrl = `[https://api.github.com/repos/$](https://api.github.com/repos/$){SELF_UPDATE_CONFIG.owner}/${SELF_UPDATE_CONFIG.repo}/contents/${SELF_UPDATE_CONFIG.targetPath}`;
+
+  const metaRes = await fetch(`${apiUrl}?ref=${SELF_UPDATE_CONFIG.branch}`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" }
+  });
+  if (!metaRes.ok) throw new Error(`GitHub GET failed (${metaRes.status})`);
+  const meta = await metaRes.json();
+
+  const utf8Bytes = new TextEncoder().encode(pendingSelfUpdate.updatedCode);
+  let binary = "";
+  for (let i = 0; i < utf8Bytes.length; i++) {
+    binary += String.fromCharCode(utf8Bytes[i]);
+  }
+  const base64Content = btoa(binary);
+
+  const putRes = await fetch(apiUrl, {
+    method: "PUT",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      Accept: "application/vnd.github+json"
+    },
+    body: JSON.stringify({
+      message: `Shree self-update: ${pendingSelfUpdate.summary}`,
+      content: base64Content,
+      sha: meta.sha,
+      branch: SELF_UPDATE_CONFIG.branch
+    })
+  });
+
+  if (!putRes.ok) throw new Error(`GitHub PUT failed (${putRes.status})`);
+
+  pendingSelfUpdate = null;
+  speakResponse("GitHub par update save ho gaya hai.", "SELF UPDATE");
+  return true;
 }
 
 async function handleCommand(rawText) {
@@ -337,7 +484,57 @@ async function handleCommand(rawText) {
   if (!input) return;
   const lower = input.toLowerCase();
 
-  // API key set karne ki command (Gemini, OpenAI ya kisi bhi key ke liye)
+  // Pending self-update permission handling
+  if (pendingSelfUpdate) {
+    if (
+      lower === "haan" ||
+      lower === "ha" ||
+      lower === "yes" ||
+      lower.includes("apply") ||
+      lower.includes("confirm") ||
+      lower.includes("kar do")
+    ) {
+      setLipSyncActive(true, 8000);
+      try {
+        await applyApprovedSelfUpdate();
+      } catch (err) {
+        speakResponse(`Self-update apply nahi ho paya: ${err.message}`, "SELF UPDATE");
+      } finally {
+        setLipSyncActive(false, 0);
+      }
+      return;
+    }
+
+    if (lower.includes("cancel") || lower.includes("mat karo") || lower.includes("nahi")) {
+      pendingSelfUpdate = null;
+      speakResponse("Self-update cancel kar diya hai.", "SELF UPDATE");
+      return;
+    }
+  }
+
+  // GitHub PAT set karne ki command
+  const ghMatch = input.match(/^set\s+(?:gh|github)\s+token\s+([^\s]+)$/i);
+  if (ghMatch) {
+    setGitHubToken(ghMatch[1]);
+    speakResponse("GitHub token save ho gaya hai.", "SELF UPDATE");
+    return;
+  }
+
+  // Self-update request command
+  const selfUpdateMatch = input.match(/^(?:self\s*update|khud\s+me(?:in)?\s+badlav(?:\s+karo)?)\s+(.+)$/i);
+  if (selfUpdateMatch) {
+    setLipSyncActive(true, 10000);
+    try {
+      await proposeSelfModification(selfUpdateMatch[1].trim());
+    } catch (err) {
+      speakResponse(`Proposal banane mein dikkat aayi: ${err.message}`, "SELF UPDATE");
+    } finally {
+      setLipSyncActive(false, 0);
+    }
+    return;
+  }
+
+  // API key set karne ki command
   const apiMatch = input.match(/^(?:set\s+api(?:\s+key)?|api\s+key)\s+([^\s]+)$/i);
   if (apiMatch) {
     const provider = setShreeApiKey(apiMatch[1]);
@@ -346,7 +543,16 @@ async function handleCommand(rawText) {
     return;
   }
 
-  // Focus mode toggle command
+  // Model set karne ki command
+  const modelMatch = input.match(/^set\s+model\s+([^\s]+)$/i);
+  if (modelMatch) {
+    const updated = setActiveModel(modelMatch[1]);
+    if (updated) {
+      speakResponse(`Model ${updated.model} set ho gaya hai.`, "MODEL CONFIG");
+    }
+    return;
+  }
+
   if (
     lower.includes("focus mode") ||
     lower.includes("avatar only") ||
@@ -410,7 +616,7 @@ async function handleCommand(rawText) {
       speakResponse(reply, STATE.activeSkill);
     }
   } catch (err) {
-    speakResponse("Response lane mein dikkat aayi. API key ya internet check karein.", STATE.activeSkill);
+    speakResponse(`Error: ${err.message}`, "API SETUP");
   } finally {
     setLipSyncActive(false, 0);
   }
