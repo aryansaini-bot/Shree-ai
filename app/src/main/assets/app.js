@@ -1,7 +1,12 @@
 const SHREE_API_KEY_STORAGE = "Gemini SHREE_API_KEY_STORAGE";
+const SHREE_PROVIDER_STORAGE = "SHREE_API_PROVIDER";
 const SHREE_EMBEDDED_API_KEY = "AQ.Ab8RN6IzTiOkIH_G8zReKaODLytYAb0vJJF7P9xZxso5IgCUfg";
-const SHREE_MODEL = "gemini-2.5-flash";
+const SHREE_GEMINI_MODEL = "gemini-2.5-flash";
+const SHREE_OPENAI_MODEL = "gpt-4o-mini";
 const FOCUS_MODE_STORAGE = "SHREE_FOCUS_AVATAR_ONLY";
+
+const SHREE_SYSTEM_PROMPT =
+  "Tum Shree ho. Har baat mein 'Dad' ya kisi ka naam mat lo. Sirf jab zaroorat ho tabhi address karo aur tab bhi sirf 'Dad' bolo. Seedha, short aur kaam ka jawab do.";
 
 const STATE = {
   mode: "shree",
@@ -49,20 +54,39 @@ function sanitizeBrandingInDom() {
   });
 }
 
+function detectApiProvider(key) {
+  const clean = (key || "").trim();
+  if (/^sk-[A-Za-z0-9_-]{10,}/i.test(clean)) {
+    return "openai";
+  }
+  return "gemini";
+}
+
 function getShreeApiKey() {
   const key = localStorage.getItem(SHREE_API_KEY_STORAGE);
   if (key && key.trim()) return key.trim();
   if (SHREE_EMBEDDED_API_KEY && SHREE_EMBEDDED_API_KEY.trim()) {
-    localStorage.setItem(SHREE_API_KEY_STORAGE, SHREE_EMBEDDED_API_KEY.trim());
-    return SHREE_EMBEDDED_API_KEY.trim();
+    const fallbackKey = SHREE_EMBEDDED_API_KEY.trim();
+    localStorage.setItem(SHREE_API_KEY_STORAGE, fallbackKey);
+    localStorage.setItem(SHREE_PROVIDER_STORAGE, detectApiProvider(fallbackKey));
+    return fallbackKey;
   }
   return null;
 }
 
+function getShreeProvider(apiKey) {
+  const saved = localStorage.getItem(SHREE_PROVIDER_STORAGE);
+  if (saved === "openai" || saved === "gemini") return saved;
+  return detectApiProvider(apiKey);
+}
+
 function setShreeApiKey(key) {
-  if (!key || !key.trim()) return false;
-  localStorage.setItem(SHREE_API_KEY_STORAGE, key.trim());
-  return true;
+  if (!key || !key.trim()) return null;
+  const cleanKey = key.trim();
+  const provider = detectApiProvider(cleanKey);
+  localStorage.setItem(SHREE_API_KEY_STORAGE, cleanKey);
+  localStorage.setItem(SHREE_PROVIDER_STORAGE, provider);
+  return provider;
 }
 
 function updateClock() {
@@ -238,26 +262,15 @@ function triggerAndroidAction(type, target) {
   return false;
 }
 
-async function askGeminiShree(promptText) {
-  const apiKey = getShreeApiKey();
-  if (!apiKey) {
-    speakResponse("API key set nahi hai. 'set api <key>' bolkar ya likh kar set karein.", "API SETUP");
-    return null;
-  }
-
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${SHREE_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
+async function callGeminiApi(apiKey, promptText) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${SHREE_GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const response = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       systemInstruction: {
-        parts: [
-          {
-            text:
-              "Tum Shree ho. Har baat mein 'Dad' ya kisi ka naam mat lo. Sirf jab zaroorat ho tabhi address karo aur tab bhi sirf 'Dad' bolo. Seedha, short aur kaam ka jawab do."
-          }
-        ]
+        parts: [{ text: SHREE_SYSTEM_PROMPT }]
       },
       contents: [
         {
@@ -269,7 +282,7 @@ async function askGeminiShree(promptText) {
   });
 
   if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`);
+    throw new Error(`Gemini HTTP ${response.status}`);
   }
 
   const data = await response.json();
@@ -281,16 +294,55 @@ async function askGeminiShree(promptText) {
   );
 }
 
+async function callOpenAiApi(apiKey, promptText) {
+  const response = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`
+    },
+    body: JSON.stringify({
+      model: SHREE_OPENAI_MODEL,
+      messages: [
+        { role: "system", content: SHREE_SYSTEM_PROMPT },
+        { role: "user", content: promptText }
+      ]
+    })
+  });
+
+  if (!response.ok) {
+    throw new Error(`OpenAI HTTP ${response.status}`);
+  }
+
+  const data = await response.json();
+  return data?.choices?.[0]?.message?.content?.trim() || "Ho gaya.";
+}
+
+async function askShreeAI(promptText) {
+  const apiKey = getShreeApiKey();
+  if (!apiKey) {
+    speakResponse("API key set nahi hai. 'set api <key>' bolkar ya likh kar set karein.", "API SETUP");
+    return null;
+  }
+
+  const provider = getShreeProvider(apiKey);
+  if (provider === "openai") {
+    return await callOpenAiApi(apiKey, promptText);
+  }
+  return await callGeminiApi(apiKey, promptText);
+}
+
 async function handleCommand(rawText) {
   const input = (rawText || "").trim();
   if (!input) return;
   const lower = input.toLowerCase();
 
-  // API key set karne ki command
-  const apiMatch = input.match(/^(?:set\s+api(?:\s+key)?|api\s+key)\s+([A-Za-z0-9._-]+)$/i);
+  // API key set karne ki command (Gemini, OpenAI ya kisi bhi key ke liye)
+  const apiMatch = input.match(/^(?:set\s+api(?:\s+key)?|api\s+key)\s+([^\s]+)$/i);
   if (apiMatch) {
-    setShreeApiKey(apiMatch[1]);
-    speakResponse("API key save ho gayi hai.", "API SETUP");
+    const provider = setShreeApiKey(apiMatch[1]);
+    const label = provider === "openai" ? "OpenAI" : "Gemini";
+    speakResponse(`${label} API key save ho gayi hai.`, "API SETUP");
     return;
   }
 
@@ -353,7 +405,7 @@ async function handleCommand(rawText) {
 
   setLipSyncActive(true, 10000);
   try {
-    const reply = await askGeminiShree(input);
+    const reply = await askShreeAI(input);
     if (reply) {
       speakResponse(reply, STATE.activeSkill);
     }
