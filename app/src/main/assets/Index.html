@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Shree AI // Protocol v1.0</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="hudCanvas"></canvas>
+
+  <div class="hud-app">
+    <header class="hud-header">
+      <div>
+        <div class="brand-title">SHREE AI PROTOCOL v1.0</div>
+        <div id="hudClock" class="hud-clock">--:--:--</div>
+      </div>
+      <div class="header-right">
+        <span id="dadBadge" class="badge dad-active">DAD PRIORITY</span>
+      </div>
+    </header>
+
+    <div class="mode-switch">
+      <button id="modeOrbBtn" class="mode-btn" type="button">CORE ORB</button>
+      <button id="modeShreeBtn" class="mode-btn active" type="button">SHREE 12Y</button>
+      <button id="voiceModeBtn" class="mode-btn" type="button">VOICE: DAD (ON)</button>
+    </div>
+
+    <section id="shreeHologram" class="live-photo-stage">
+      <div class="holo-ring"></div>
+      <div id="livePhotoWrapper" class="live-photo-wrapper">
+        <img id="shreePhotoImg" class="shree-photo" src="shree.jpg" alt="Shree AI" />
+        <div id="lipSyncOverlay" class="lip-sync-overlay" aria-hidden="true">
+          <span class="lip-mouth"></span>
+        </div>
+      </div>
+    </section>
+
+    <section id="replyCard" class="glass-card reply-card" title="Tap to toggle text">
+      <div class="reply-top-row">
+        <div id="activeSkillTag" class="card-kicker">SKILL: READY // DAD LISTENER</div>
+        <span id="subtitlesToggleHint" class="subtitle-hint">SUBTITLES: OFF (TAP)</span>
+      </div>
+      <p id="speechText" class="speech-text hidden">"Hi! Shree online hai. Bataiye aaj kya build ya research karna hai?"</p>
+    </section>
+
+    <section class="glass-card">
+      <div class="card-header">04 // DESIGN & VISUALS</div>
+      <div class="skill-chips" data-group="design">
+        <span>UI UX Pro Max</span>
+        <span>Taste</span>
+        <span>Archify</span>
+        <span>Impeccable</span>
+        <span>PPT Master</span>
+        <span>Diagram Design</span>
+      </div>
+    </section>
+
+    <section class="glass-card">
+      <div class="card-header">05 // WRITING + VIDEO</div>
+      <div class="skill-chips" data-group="writing">
+        <span>Anthropic Skills</span>
+        <span>OpenMontage</span>
+        <span>HyperFrames</span>
+        <span>Humanizer</span>
+        <span>I Have ADHD</span>
+        <span>Marketing Skills</span>
+      </div>
+    </section>
+
+    <section class="glass-card routing-card">
+      <div class="card-header">VOICEPRINT ROUTING</div>
+      <div class="routing-row">
+        <span>Dad Profile:</span>
+        <strong>ACTIVE (Default)</strong>
+      </div>
+      <div class="routing-row">
+        <span>Mom Profile:</span>
+        <strong id="momProfileStatus">Slot Ready</strong>
+      </div>
+      <div class="routing-row">
+        <span>Mom Voice Slot:</span>
+        <strong id="momVoiceSlot">Pending Enrollment</strong>
+      </div>
+      <div class="routing-row">
+        <span>Phone Control:</span>
+        <strong id="phoneControlStatus">DAD LOCKED</strong>
+      </div>
+    </section>
+
+    <footer class="command-bar">
+      <button id="micBtn" class="mic-btn" type="button">MIC</button>
+      <input
+        id="commandInput"
+        type="text"
+        placeholder="Command bolo ya yahan likho..."
+        autocomplete="off"
+      />
+      <button id="sendBtn" class="send-btn" type="button">SEND</button>
+    </footer>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+  
+</html>
