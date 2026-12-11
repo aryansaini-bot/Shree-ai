@@ -1,4 +1,5 @@
 const SHREE_API_KEY_STORAGE = "Gemini SHREE_API_KEY_STORAGE";
+const SHREE_EMBEDDED_API_KEY = "AQ.Ab8RN6IzTiOkIH_G8zReKaODLytYAb0vJJF7P9xZxso5IgCUfg";
 const SHREE_MODEL = "gemini-2.5-flash";
 const FOCUS_MODE_STORAGE = "SHREE_FOCUS_AVATAR_ONLY";
 
@@ -50,7 +51,12 @@ function sanitizeBrandingInDom() {
 
 function getShreeApiKey() {
   const key = localStorage.getItem(SHREE_API_KEY_STORAGE);
-  return key && key.trim() ? key.trim() : null;
+  if (key && key.trim()) return key.trim();
+  if (SHREE_EMBEDDED_API_KEY && SHREE_EMBEDDED_API_KEY.trim()) {
+    localStorage.setItem(SHREE_API_KEY_STORAGE, SHREE_EMBEDDED_API_KEY.trim());
+    return SHREE_EMBEDDED_API_KEY.trim();
+  }
+  return null;
 }
 
 function setShreeApiKey(key) {
