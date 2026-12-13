@@ -80,8 +80,7 @@ const STATE = {
   isSpeaking: false,
   speakTimer: null,
   activeAudio: null,
-  activeAudioUrl: null,
-  lastDadAddressAt: 0
+  activeAudioUrl: null
 };
 
 let pendingSelfUpdate = null;
@@ -115,6 +114,136 @@ const mediaTitleEl = document.getElementById("mediaTitle");
 const closeMediaBtn = document.getElementById("closeMediaBtn");
 const skillChipsContainerEl = document.getElementById("skillChipsContainer");
 const languageVoiceSelectEl = document.getElementById("languageVoiceSelect");
+
+function setAvatarStatus(label) {
+  STATE.activeSkill = (label || "READY // SHREE").toUpperCase();
+  if (activeSkillTagEl) activeSkillTagEl.textContent = `SKILL: ${STATE.activeSkill}`;
+}
+
+function syncSubtitlesVisibility() {
+  if (speechTextEl) {
+    speechTextEl.classList.toggle("hidden", !STATE.subtitlesVisible);
+  }
+  if (subtitlesHintEl) {
+    subtitlesHintEl.textContent = STATE.subtitlesVisible ? "SUBTITLES: ON (TAP)" : "SUBTITLES: OFF (TAP)";
+  }
+  if (subtitlesToggleBtn) {
+    subtitlesToggleBtn.textContent = STATE.subtitlesVisible ? "SUBTITLES: ON" : "SUBTITLES: OFF";
+  }
+}
+
+function toggleSubtitles() {
+  STATE.subtitlesVisible = !STATE.subtitlesVisible;
+  syncSubtitlesVisibility();
+}
+
+function setMode(mode) {
+  STATE.mode = mode === "orb" ? "orb" : "shree";
+  const isOrb = STATE.mode === "orb";
+  if (modeOrbBtn) modeOrbBtn.classList.toggle("active", isOrb);
+  if (modeShreeBtn) modeShreeBtn.classList.toggle("active", !isOrb);
+  if (orbWrapperEl) orbWrapperEl.classList.toggle("orb-hidden", !isOrb);
+  if (shreeHologramEl) shreeHologramEl.classList.toggle("orb-hidden", isOrb);
+  if (!isOrb && typeof initShree3DAvatar === "function") {
+    initShree3DAvatar();
+    setTimeout(() => {
+      if (typeof resize3DAvatar === "function") resize3DAvatar();
+    }, 60);
+  }
+}
+
+function setFocusAvatarOnly(enabled) {
+  STATE.focusMode = Boolean(enabled);
+  localStorage.setItem(FOCUS_MODE_STORAGE, String(STATE.focusMode));
+  document.body.classList.toggle("focus-avatar-only", STATE.focusMode);
+  if (exitFocusBtn) {
+    exitFocusBtn.classList.toggle("hidden", !STATE.focusMode);
+  }
+  if (STATE.focusMode) {
+    setMode("shree");
+  }
+  setTimeout(() => {
+    if (typeof resize3DAvatar === "function") resize3DAvatar();
+  }, 60);
+}
+
+function submitCommandFromInput() {
+  if (!commandInput) return;
+  const val = commandInput.value;
+  commandInput.value = "";
+  handleCommand(val);
+}
+
+// Bind all core buttons immediately so errors later in script never block UI controls
+if (modeOrbBtn) modeOrbBtn.addEventListener("click", () => setMode("orb"));
+if (modeShreeBtn) modeShreeBtn.addEventListener("click", () => setMode("shree"));
+if (focusAvatarBtn) focusAvatarBtn.addEventListener("click", () => setFocusAvatarOnly(true));
+if (avatarOnlyQuickBtn) avatarOnlyQuickBtn.addEventListener("click", () => setFocusAvatarOnly(true));
+if (exitFocusBtn) exitFocusBtn.addEventListener("click", () => setFocusAvatarOnly(false));
+
+if (voiceModeBtn) {
+  voiceModeBtn.addEventListener("click", () => {
+    STATE.voiceEnabled = !STATE.voiceEnabled;
+    if (!STATE.voiceEnabled && typeof stopCurrentAudio === "function") stopCurrentAudio();
+    voiceModeBtn.textContent = STATE.voiceEnabled ? "VOICE: ON" : "VOICE: MUTED";
+  });
+}
+
+if (subtitlesToggleBtn) subtitlesToggleBtn.addEventListener("click", toggleSubtitles);
+if (replyCardEl) replyCardEl.addEventListener("click", toggleSubtitles);
+
+if (sendBtn) sendBtn.addEventListener("click", submitCommandFromInput);
+if (commandInput) {
+  commandInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      submitCommandFromInput();
+    }
+  });
+}
+
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recognition = null;
+if (SpeechRecognition) {
+  recognition = new SpeechRecognition();
+  recognition.lang = "hi-IN";
+  recognition.onstart = () => {
+    if (typeof setVisualMood === "function") setVisualMood("listening");
+    if (micBtn) micBtn.classList.add("listening");
+  };
+  recognition.onend = () => {
+    if (STATE.visualState === "listening" && typeof setVisualMood === "function") setVisualMood("idle");
+    if (micBtn) micBtn.classList.remove("listening");
+  };
+  recognition.onresult = (e) => {
+    const transcript = e.results[0][0].transcript;
+    if (commandInput) commandInput.value = transcript;
+    handleCommand(transcript);
+  };
+}
+
+if (micBtn) {
+  micBtn.addEventListener("click", () => {
+    if (!recognition) {
+      speakResponse("Is browser mein speech recognition available nahi hai.", "MIC");
+      return;
+    }
+    try {
+      recognition.start();
+    } catch (_) {
+      try {
+        recognition.stop();
+      } catch (__) {}
+    }
+  });
+}
+
+if (closeMediaBtn) {
+  closeMediaBtn.addEventListener("click", () => {
+    if (mediaFrameEl) mediaFrameEl.src = "";
+    if (mediaPanelEl) mediaPanelEl.classList.add("hidden");
+  });
+}
 
 /* ---------------- 0. ELEVENLABS VOICE PACK & SWITCHER ---------------- */
 function getCustomVoices() {
@@ -194,7 +323,6 @@ function setActiveVoiceByName(name, voiceId = null, lang = "hi") {
 
 function parseVoiceCommand(rawText) {
   const text = (rawText || "").trim();
-  // Matches: "shree change your voice to <name>" or "shree change voice to <name> [id <voiceId>]"
   const match = text.match(
     /shree\s+change\s+(?:your\s+)?voice\s+to\s+([a-z0-9_-]+)(?:\s+(?:id\s+)?([a-zA-Z0-9]{15,}))?/i
   );
@@ -258,9 +386,7 @@ async function speakWithElevenLabs(text, voiceObj) {
   STATE.activeAudio = audio;
   STATE.activeAudioUrl = audioUrl;
 
-  audio.onplay = () => {
-    setLipSyncActive(true, 0);
-  };
+  audio.onplay = () => setLipSyncActive(true, 0);
   audio.onended = () => {
     setLipSyncActive(false, 0);
     stopCurrentAudio();
@@ -611,37 +737,6 @@ const avatar3D = {
   blobUrl: null
 };
 
-function setAvatarStatus(label) {
-  STATE.activeSkill = label.toUpperCase();
-  if (activeSkillTagEl) activeSkillTagEl.textContent = `SKILL: ${STATE.activeSkill}`;
-}
-
-function syncSubtitlesVisibility() {
-  if (speechTextEl) {
-    speechTextEl.classList.toggle("hidden", !STATE.subtitlesVisible);
-  }
-  if (subtitlesHintEl) {
-    subtitlesHintEl.textContent = STATE.subtitlesVisible ? "SUBTITLES: ON (TAP)" : "SUBTITLES: OFF (TAP)";
-  }
-  if (subtitlesToggleBtn) {
-    subtitlesToggleBtn.textContent = STATE.subtitlesVisible ? "SUBTITLES: ON" : "SUBTITLES: OFF";
-  }
-}
-
-function setFocusAvatarOnly(enabled) {
-  STATE.focusMode = Boolean(enabled);
-  localStorage.setItem(FOCUS_MODE_STORAGE, String(STATE.focusMode));
-  document.body.classList.toggle("focus-avatar-only", STATE.focusMode);
-  if (exitFocusBtn) {
-    exitFocusBtn.classList.toggle("hidden", !STATE.focusMode);
-  }
-  if (STATE.focusMode) {
-    setMode("shree");
-    initShree3DAvatar();
-  }
-  setTimeout(resize3DAvatar, 60);
-}
-
 function resize3DAvatar() {
   if (!avatar3D.renderer || !avatar3D.camera) return;
   const host = document.getElementById("shree3dCanvasHost") || livePhotoWrapperEl;
@@ -846,7 +941,7 @@ function setLipSyncActive(active, durationMs = 2600) {
   }
 }
 
-async function speakResponse(text, skillLabel = null) {
+function speakResponse(text, skillLabel = null) {
   if (skillLabel) {
     setAvatarStatus(skillLabel);
   }
@@ -856,15 +951,10 @@ async function speakResponse(text, skillLabel = null) {
   if (speechTextEl) speechTextEl.textContent = `"${finalText}"`;
   const estDuration = Math.min(8000, Math.max(1800, finalText.length * 70));
 
-  if (STATE.voiceEnabled) {
-    const activeVoice = getActiveVoice();
-    try {
-      const played = await speakWithElevenLabs(finalText, activeVoice);
-      if (played) return;
-    } catch (_) {
-      // Fallback to Android bridge or browser SpeechSynthesis if ElevenLabs fails
-    }
+  if (!STATE.voiceEnabled) return;
 
+  const activeVoice = getActiveVoice();
+  speakWithElevenLabs(finalText, activeVoice).catch(() => {
     setLipSyncActive(true, estDuration);
     if (window.ShreeAndroidBridge && typeof window.ShreeAndroidBridge.speak === "function") {
       window.ShreeAndroidBridge.speak(finalText);
@@ -877,7 +967,7 @@ async function speakResponse(text, skillLabel = null) {
       utter.onend = () => setLipSyncActive(false, 0);
       window.speechSynthesis.speak(utter);
     }
-  }
+  });
 }
 
 /* ---------------- 7. ANDROID BRIDGE & SYSTEM TELEMETRY ---------------- */
@@ -942,32 +1032,23 @@ function openInHudMedia(query) {
   mediaPanelEl.classList.remove("hidden");
 }
 
-if (closeMediaBtn) {
-  closeMediaBtn.addEventListener("click", () => {
-    if (mediaFrameEl) mediaFrameEl.src = "";
-    if (mediaPanelEl) mediaPanelEl.classList.add("hidden");
-  });
-}
-
 /* ---------------- 9. COMMAND ROUTER ---------------- */
 async function handleCommand(rawText) {
   const input = (rawText || "").trim();
   if (!input) return;
   const lower = input.toLowerCase();
 
-  // Voice switch / add command: "shree change your voice to <name> [id <voice_id>]"
   const voiceCmd = parseVoiceCommand(input);
   if (voiceCmd) {
     const result = setActiveVoiceByName(voiceCmd.name, voiceCmd.voiceId);
-    await speakResponse(result.message, "VOICE PACK");
+    speakResponse(result.message, "VOICE PACK");
     return;
   }
 
-  // Optional ElevenLabs key update command
   const elKeyMatch = input.match(/^(?:set\s+eleven(?:labs)?\s+api(?:\s+key)?|eleven(?:labs)?\s+key)\s+([^\s]+)$/i);
   if (elKeyMatch) {
     localStorage.setItem(SHREE_ELEVENLABS_KEY_STORAGE, elKeyMatch[1].trim());
-    await speakResponse("ElevenLabs API key save ho gayi hai.", "VOICE PACK");
+    speakResponse("ElevenLabs API key save ho gayi hai.", "VOICE PACK");
     return;
   }
 
@@ -978,7 +1059,7 @@ async function handleCommand(rawText) {
     lower === "hide ui"
   ) {
     setFocusAvatarOnly(true);
-    await speakResponse("Avatar mode on hai.", "AVATAR FOCUS");
+    speakResponse("Avatar mode on hai.", "AVATAR FOCUS");
     return;
   }
 
@@ -989,7 +1070,7 @@ async function handleCommand(rawText) {
     lower === "ui dikhao"
   ) {
     setFocusAvatarOnly(false);
-    await speakResponse("Normal interface wapas aa gaya hai.", "AVATAR FOCUS");
+    speakResponse("Normal interface wapas aa gaya hai.", "AVATAR FOCUS");
     return;
   }
 
@@ -999,13 +1080,13 @@ async function handleCommand(rawText) {
       try {
         await applyApprovedSelfUpdate();
       } catch (err) {
-        await speakResponse(`Update fail hua: ${err.message}`, "SELF UPDATE");
+        speakResponse(`Update fail hua: ${err.message}`, "SELF UPDATE");
       }
       return;
     }
     if (lower.includes("cancel") || lower.includes("nahi") || lower.includes("mat karo")) {
       pendingSelfUpdate = null;
-      await speakResponse("Update cancel kar diya hai.", "SELF UPDATE");
+      speakResponse("Update cancel kar diya hai.", "SELF UPDATE");
       return;
     }
   }
@@ -1013,35 +1094,35 @@ async function handleCommand(rawText) {
   const apiMatch = input.match(/^(?:set\s+api(?:\s+key)?|api\s+key)\s+([^\s]+)$/i);
   if (apiMatch) {
     const provider = setShreeApiKey(apiMatch[1]);
-    await speakResponse(`${provider === "openai" ? "OpenAI" : "Gemini"} API key save ho gayi hai.`, "API SETUP");
+    speakResponse(`${provider === "openai" ? "OpenAI" : "Gemini"} API key save ho gayi hai.`, "API SETUP");
     return;
   }
 
   const modelMatch = input.match(/^set\s+model\s+([^\s]+)$/i);
   if (modelMatch) {
     const updated = setActiveModel(modelMatch[1]);
-    if (updated) await speakResponse(`Model ${updated.model} set ho gaya hai.`, "MODEL CONFIG");
+    if (updated) speakResponse(`Model ${updated.model} set ho gaya hai.`, "MODEL CONFIG");
     return;
   }
 
   const ghMatch = input.match(/^set\s+(?:gh|github)\s+token\s+([^\s]+)$/i);
   if (ghMatch) {
     localStorage.setItem(SELF_UPDATE_CONFIG.tokenStorageKey, ghMatch[1].trim());
-    await speakResponse("GitHub token save ho gaya hai.", "SELF UPDATE");
+    speakResponse("GitHub token save ho gaya hai.", "SELF UPDATE");
     return;
   }
 
   const rateMatch = input.match(/^voice\s+rate\s+([0-9]+(?:\.[0-9]+)?)$/i);
   if (rateMatch) {
     STATE.voiceRate = Math.min(2, Math.max(0.4, parseFloat(rateMatch[1])));
-    await speakResponse(`Voice rate ${STATE.voiceRate} set ho gaya hai.`, "VOICE TUNING");
+    speakResponse(`Voice rate ${STATE.voiceRate} set ho gaya hai.`, "VOICE TUNING");
     return;
   }
 
   const pitchMatch = input.match(/^voice\s+pitch\s+([0-9]+(?:\.[0-9]+)?)$/i);
   if (pitchMatch) {
     STATE.voicePitch = Math.min(2, Math.max(0.5, parseFloat(pitchMatch[1])));
-    await speakResponse(`Voice pitch ${STATE.voicePitch} set ho gaya hai.`, "VOICE TUNING");
+    speakResponse(`Voice pitch ${STATE.voicePitch} set ho gaya hai.`, "VOICE TUNING");
     return;
   }
 
@@ -1051,7 +1132,7 @@ async function handleCommand(rawText) {
     try {
       await proposeSelfModification(selfUpdateMatch[1].trim());
     } catch (err) {
-      await speakResponse(`Patch error: ${err.message}`, "SELF UPDATE");
+      speakResponse(`Patch error: ${err.message}`, "SELF UPDATE");
     }
     return;
   }
@@ -1061,9 +1142,9 @@ async function handleCommand(rawText) {
     setVisualMood("thinking");
     try {
       const summary = await ingestGitHubSkill(learnSkillMatch[1]);
-      await speakResponse(summary, "SKILL INGESTION");
+      speakResponse(summary, "SKILL INGESTION");
     } catch (err) {
-      await speakResponse(`Skill add nahi ho payi: ${err.message}`, "SKILL INGESTION");
+      speakResponse(`Skill add nahi ho payi: ${err.message}`, "SKILL INGESTION");
     }
     return;
   }
@@ -1071,12 +1152,12 @@ async function handleCommand(rawText) {
   const remMatch = input.match(/^(?:remember|yaad\s+rakho)\s+(.+)$/i);
   if (remMatch) {
     saveMemory(remMatch[1]);
-    await speakResponse("Yaad rakh liya hai.", "IRONCLAD MEMORY");
+    speakResponse("Yaad rakh liya hai.", "IRONCLAD MEMORY");
     return;
   }
   if (lower === "memory status" || lower === "kya yaad hai") {
     const list = getMemories();
-    await speakResponse(
+    speakResponse(
       list.length ? `Mere paas ${list.length} baatein save hain. Latest: ${list[0]}` : "Abhi memory khaali hai.",
       "IRONCLAD MEMORY"
     );
@@ -1084,19 +1165,19 @@ async function handleCommand(rawText) {
   }
   if (lower === "clear memory" || lower === "memory bhool jao") {
     clearMemories();
-    await speakResponse("Saari saved memory clear kar di hai.", "IRONCLAD MEMORY");
+    speakResponse("Saari saved memory clear kar di hai.", "IRONCLAD MEMORY");
     return;
   }
 
   const trackMatch = input.match(/^(?:track|log\s+entry)\s+(.+)$/i);
   if (trackMatch) {
     addTrackerEntry(trackMatch[1]);
-    await speakResponse("Tracker mein entry save ho gayi hai.", "SMART TRACKER");
+    speakResponse("Tracker mein entry save ho gayi hai.", "SMART TRACKER");
     return;
   }
   if (lower === "tracker status") {
     const items = getTrackerItems();
-    await speakResponse(
+    speakResponse(
       items.length ? `Total ${items.length} entries hain. Aakhiri entry: ${items[0].text}` : "Tracker mein koi entry nahi hai.",
       "SMART TRACKER"
     );
@@ -1106,12 +1187,12 @@ async function handleCommand(rawText) {
   if (lower.startsWith("play ") || lower.startsWith("chalao ")) {
     const query = input.replace(/^(play|chalao)\s+/i, "").trim();
     openInHudMedia(query);
-    await speakResponse(`${query} HUD player mein chala rahi hoon.`, "IN-HUD MEDIA");
+    speakResponse(`${query} HUD player mein chala rahi hoon.`, "IN-HUD MEDIA");
     return;
   }
 
   if (lower === "system scan" || lower === "system status") {
-    await speakResponse(getSystemTelemetrySummary(), "SYSTEM SCAN");
+    speakResponse(getSystemTelemetrySummary(), "SYSTEM SCAN");
     return;
   }
 
@@ -1119,7 +1200,7 @@ async function handleCommand(rawText) {
     const q = lower === "browser autopilot" ? "latest AI news" : input.replace(/^search\s+/i, "").trim();
     const ok = triggerAndroidAction("BROWSER_SEARCH", q);
     if (!ok) window.open(`[https://www.google.com/search?q=$](https://www.google.com/search?q=$){encodeURIComponent(q)}`, "_blank");
-    await speakResponse(`${q} ke liye browser search chala rahi hoon.`, "BROWSER AUTOPILOT");
+    speakResponse(`${q} ke liye browser search chala rahi hoon.`, "BROWSER AUTOPILOT");
     return;
   }
 
@@ -1132,7 +1213,7 @@ async function handleCommand(rawText) {
       chrome: "com.android.chrome"
     };
     const opened = triggerAndroidAction("OPEN_APP", pkgMap[appTarget.toLowerCase()] || appTarget);
-    await speakResponse(
+    speakResponse(
       opened ? `${appTarget} khol rahi hoon.` : `${appTarget} open nahi ho paya. Android bridge ya package check karein.`,
       "PHONE CONTROL"
     );
@@ -1142,14 +1223,14 @@ async function handleCommand(rawText) {
   if (lower.startsWith("click ") || lower.startsWith("tap ")) {
     const targetText = input.replace(/^(click|tap)\s+/i, "").trim();
     const ok = triggerAndroidAction("CLICK_TEXT", targetText);
-    await speakResponse(ok ? `${targetText} par tap kiya.` : `${targetText} screen par nahi mila.`, "PHONE CONTROL");
+    speakResponse(ok ? `${targetText} par tap kiya.` : `${targetText} screen par nahi mila.`, "PHONE CONTROL");
     return;
   }
 
   if (lower.startsWith("call ")) {
     const num = input.replace(/^call\s+/i, "").trim();
     const ok = triggerAndroidAction("MAKE_CALL", num);
-    await speakResponse(ok ? `${num} call kar rahi hoon.` : "Call bridge available nahi hai.", "PHONE CONTROL");
+    speakResponse(ok ? `${num} call kar rahi hoon.` : "Call bridge available nahi hai.", "PHONE CONTROL");
     return;
   }
 
@@ -1158,95 +1239,15 @@ async function handleCommand(rawText) {
     const reply = await askShreeAI(input);
     if (reply) {
       autoRememberExchange(input, reply);
-      await speakResponse(reply, STATE.activeSkill);
+      speakResponse(reply, STATE.activeSkill);
     }
   } catch (err) {
     setVisualMood("idle");
-    await speakResponse(`Error: ${err.message}`, "API SETUP");
+    speakResponse(`Error: ${err.message}`, "API SETUP");
   }
 }
 
-/* ---------------- 10. UI EVENTS & REACTIVE PARTICLE ORB ---------------- */
-function setMode(mode) {
-  STATE.mode = mode === "orb" ? "orb" : "shree";
-  const isOrb = STATE.mode === "orb";
-  if (modeOrbBtn) modeOrbBtn.classList.toggle("active", isOrb);
-  if (modeShreeBtn) modeShreeBtn.classList.toggle("active", !isOrb);
-  if (orbWrapperEl) orbWrapperEl.classList.toggle("orb-hidden", !isOrb);
-  if (shreeHologramEl) shreeHologramEl.classList.toggle("orb-hidden", isOrb);
-  if (!isOrb) {
-    initShree3DAvatar();
-    setTimeout(resize3DAvatar, 60);
-  }
-}
-
-if (modeOrbBtn) modeOrbBtn.addEventListener("click", () => setMode("orb"));
-if (modeShreeBtn) modeShreeBtn.addEventListener("click", () => setMode("shree"));
-if (focusAvatarBtn) focusAvatarBtn.addEventListener("click", () => setFocusAvatarOnly(true));
-if (avatarOnlyQuickBtn) avatarOnlyQuickBtn.addEventListener("click", () => setFocusAvatarOnly(true));
-if (exitFocusBtn) exitFocusBtn.addEventListener("click", () => setFocusAvatarOnly(false));
-
-if (voiceModeBtn) {
-  voiceModeBtn.addEventListener("click", () => {
-    STATE.voiceEnabled = !STATE.voiceEnabled;
-    if (!STATE.voiceEnabled) stopCurrentAudio();
-    voiceModeBtn.textContent = STATE.voiceEnabled ? "VOICE: ON" : "VOICE: MUTED";
-  });
-}
-
-function toggleSubtitles() {
-  STATE.subtitlesVisible = !STATE.subtitlesVisible;
-  syncSubtitlesVisibility();
-}
-
-if (subtitlesToggleBtn) subtitlesToggleBtn.addEventListener("click", toggleSubtitles);
-if (replyCardEl) replyCardEl.addEventListener("click", toggleSubtitles);
-
-if (sendBtn && commandInput) {
-  sendBtn.addEventListener("click", () => {
-    handleCommand(commandInput.value);
-    commandInput.value = "";
-  });
-  commandInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      handleCommand(commandInput.value);
-      commandInput.value = "";
-    }
-  });
-}
-
-const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-let recognition = null;
-if (SpeechRecognition) {
-  recognition = new SpeechRecognition();
-  recognition.lang = "hi-IN";
-  recognition.onstart = () => {
-    setVisualMood("listening");
-    if (micBtn) micBtn.classList.add("listening");
-  };
-  recognition.onend = () => {
-    if (STATE.visualState === "listening") setVisualMood("idle");
-    if (micBtn) micBtn.classList.remove("listening");
-  };
-  recognition.onresult = (e) => {
-    const transcript = e.results[0][0].transcript;
-    if (commandInput) commandInput.value = transcript;
-    handleCommand(transcript);
-  };
-}
-
-if (micBtn) {
-  micBtn.addEventListener("click", () => {
-    if (recognition) {
-      try {
-        recognition.start();
-      } catch (_) {
-        recognition.stop();
-      }
-    }
-  });
-}
-
+/* ---------------- 10. REACTIVE PARTICLE ORB & INIT ---------------- */
 const orbCanvas = document.getElementById("orbCanvas");
 const orbCtx = orbCanvas ? orbCanvas.getContext("2d") : null;
 const orbDots = Array.from({ length: 140 }, (_, i) => ({
