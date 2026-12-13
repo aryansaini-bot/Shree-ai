@@ -44,6 +44,7 @@ let pendingSelfUpdate = null;
 // DOM Elements
 const speechTextEl = document.getElementById("speechText");
 const replyCardEl = document.getElementById("replyCard");
+const subtitlesToggleBtn = document.getElementById("subtitlesToggleBtn");
 const subtitlesHintEl = document.getElementById("subtitlesToggleHint");
 const activeSkillTagEl = document.getElementById("activeSkillTag");
 const orbWrapperEl = document.getElementById("orbWrapper");
@@ -53,6 +54,7 @@ const moodEyesEl = document.getElementById("moodEyes");
 const modeOrbBtn = document.getElementById("modeOrbBtn");
 const modeShreeBtn = document.getElementById("modeShreeBtn");
 const focusAvatarBtn = document.getElementById("focusAvatarBtn");
+const avatarOnlyQuickBtn = document.getElementById("avatarOnlyQuickBtn");
 const exitFocusBtn = document.getElementById("exitFocusBtn");
 const voiceModeBtn = document.getElementById("voiceModeBtn");
 const micBtn = document.getElementById("micBtn");
@@ -401,12 +403,15 @@ function syncSubtitlesVisibility() {
   if (subtitlesHintEl) {
     subtitlesHintEl.textContent = STATE.subtitlesVisible ? "SUBTITLES: ON (TAP)" : "SUBTITLES: OFF (TAP)";
   }
+  if (subtitlesToggleBtn) {
+    subtitlesToggleBtn.textContent = STATE.subtitlesVisible ? "SUBTITLES: ON" : "SUBTITLES: OFF";
+  }
 }
 
 function setFocusAvatarOnly(enabled) {
   STATE.focusMode = Boolean(enabled);
   localStorage.setItem(FOCUS_MODE_STORAGE, String(STATE.focusMode));
-  document.body.classList.toggle("shree-avatar-only", STATE.focusMode);
+  document.body.classList.toggle("focus-avatar-only", STATE.focusMode);
   if (exitFocusBtn) {
     exitFocusBtn.classList.toggle("hidden", !STATE.focusMode);
   }
@@ -414,12 +419,12 @@ function setFocusAvatarOnly(enabled) {
     setMode("shree");
     initShree3DAvatar();
   }
-  resize3DAvatar();
+  setTimeout(resize3DAvatar, 60);
 }
 
 function resize3DAvatar() {
   if (!avatar3D.renderer || !avatar3D.camera) return;
-  const host = document.getElementById("shree3dCanvasHost") || shreeHologramEl;
+  const host = document.getElementById("shree3dCanvasHost") || livePhotoWrapperEl;
   const w = Math.max(1, host ? host.clientWidth : window.innerWidth);
   const h = Math.max(1, host ? host.clientHeight : window.innerHeight);
   avatar3D.camera.aspect = w / h;
@@ -485,15 +490,15 @@ function initShree3DAvatar() {
   if (avatar3D.ready || avatar3D.loading) return;
   const THREE = window.THREE;
   const GLTFLoader = window.THREE?.GLTFLoader || window.GLTFLoader;
-  const container = document.getElementById("shree3dCanvasHost") || shreeHologramEl;
+  const container = document.getElementById("shree3dCanvasHost");
   if (!THREE || !GLTFLoader || !container) return;
 
   avatar3D.loading = true;
   avatar3D.clock = new THREE.Clock();
 
   const scene = new THREE.Scene();
-  const w = Math.max(1, container.clientWidth || window.innerWidth);
-  const h = Math.max(1, container.clientHeight || window.innerHeight);
+  const w = Math.max(1, container.clientWidth || 240);
+  const h = Math.max(1, container.clientHeight || 240);
   const camera = new THREE.PerspectiveCamera(35, w / h, 0.1, 100);
   camera.position.set(0, 1.35, 2.8);
 
@@ -550,9 +555,10 @@ function initShree3DAvatar() {
           action.play();
         }
 
-        if (livePhotoWrapperEl) livePhotoWrapperEl.classList.add("has-3d-model");
+        if (livePhotoWrapperEl) livePhotoWrapperEl.classList.add("is-3d");
         avatar3D.ready = true;
         avatar3D.loading = false;
+        resize3DAvatar();
       },
       undefined,
       () => {
@@ -582,10 +588,8 @@ function initShree3DAvatar() {
           }
         }
       }
-      if (!avatar3D.morphMeshes.length && STATE.isSpeaking && avatar3D.jawOrHeadNodes.length) {
-        avatar3D.jawOrHeadNodes[0].rotation.x = lipPulse * 0.09;
-      } else if (!avatar3D.morphMeshes.length && avatar3D.jawOrHeadNodes.length) {
-        avatar3D.jawOrHeadNodes[0].rotation.x = 0;
+      if (!avatar3D.morphMeshes.length && avatar3D.jawOrHeadNodes.length) {
+        avatar3D.jawOrHeadNodes[0].rotation.x = STATE.isSpeaking ? lipPulse * 0.09 : 0;
       }
     }
 
@@ -944,6 +948,7 @@ function setMode(mode) {
 if (modeOrbBtn) modeOrbBtn.addEventListener("click", () => setMode("orb"));
 if (modeShreeBtn) modeShreeBtn.addEventListener("click", () => setMode("shree"));
 if (focusAvatarBtn) focusAvatarBtn.addEventListener("click", () => setFocusAvatarOnly(true));
+if (avatarOnlyQuickBtn) avatarOnlyQuickBtn.addEventListener("click", () => setFocusAvatarOnly(true));
 if (exitFocusBtn) exitFocusBtn.addEventListener("click", () => setFocusAvatarOnly(false));
 
 if (voiceModeBtn) {
@@ -953,12 +958,13 @@ if (voiceModeBtn) {
   });
 }
 
-if (replyCardEl) {
-  replyCardEl.addEventListener("click", () => {
-    STATE.subtitlesVisible = !STATE.subtitlesVisible;
-    syncSubtitlesVisibility();
-  });
+function toggleSubtitles() {
+  STATE.subtitlesVisible = !STATE.subtitlesVisible;
+  syncSubtitlesVisibility();
 }
+
+if (subtitlesToggleBtn) subtitlesToggleBtn.addEventListener("click", toggleSubtitles);
+if (replyCardEl) replyCardEl.addEventListener("click", toggleSubtitles);
 
 if (sendBtn && commandInput) {
   sendBtn.addEventListener("click", () => {
