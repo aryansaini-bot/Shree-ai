@@ -5,6 +5,65 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>SHREE AI PROTOCOL</title>
   <link rel="stylesheet" href="style.css" />
+  <style>
+    #shree3dStage {
+      position: relative;
+      width: 260px;
+      height: 260px;
+      border-radius: 18px;
+      overflow: hidden;
+    }
+    #shree3dStage canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    #shree3dStatus {
+      position: absolute;
+      bottom: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.65);
+      color: #fff;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+    body.avatar-only-mode .hud-topbar,
+    body.avatar-only-mode .control-row,
+    body.avatar-only-mode #orbWrapper,
+    body.avatar-only-mode #replyCard,
+    body.avatar-only-mode #mediaPanel,
+    body.avatar-only-mode .skills-card,
+    body.avatar-only-mode .command-bar {
+      display: none !important;
+    }
+    body.avatar-only-mode .core-stage {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      margin: 0;
+      z-index: 999;
+    }
+    body.avatar-only-mode #shreeHologram,
+    body.avatar-only-mode #shree3dStage {
+      width: 100%;
+      height: 100%;
+      border-radius: 0;
+    }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
   <canvas id="hudCanvas"></canvas>
@@ -29,9 +88,10 @@
       <button id="modeOrbBtn" class="hud-btn active">CORE ORB</button>
       <button id="modeShreeBtn" class="hud-btn">SHREE</button>
       <button id="voiceModeBtn" class="hud-btn">VOICE: ON</button>
+      <button id="avatarOnlyBtn" class="hud-btn">AVATAR ONLY</button>
     </div>
 
-    <!-- Central Core: Reactive Particle Orb + Living Avatar -->
+    <!-- Central Core: Reactive Particle Orb + Living 3D Avatar -->
     <main class="core-stage">
       <div id="orbWrapper" class="orb-wrapper">
         <canvas id="orbCanvas" width="260" height="260"></canvas>
@@ -42,9 +102,8 @@
       </div>
 
       <div id="shreeHologram" class="shree-hologram orb-hidden">
-        <div id="livePhotoWrapper" class="avatar-ring">
-          <img id="shreeAvatarImg" src="shree_avatar.png" alt="Shree" onerror="this.style.display='none'" />
-          <div class="mouth-bar"></div>
+        <div id="shree3dStage">
+          <div id="shree3dStatus">Loading 3D Shree...</div>
         </div>
       </div>
     </main>
@@ -89,6 +148,175 @@
       <button id="sendBtn" class="send-btn">SEND</button>
     </footer>
   </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    const MODEL_URL = 'https://github.com/aryansaini-bot/Shree-ai/releases/download/v1.0/shree.glb';
+    const stage = document.getElementById('shree3dStage');
+    const statusEl = document.getElementById('shree3dStatus');
+    const avatarOnlyBtn = document.getElementById('avatarOnlyBtn');
+
+    let isSpeaking = false;
+    let isAvatarOnly = false;
+    let avatarRoot = null;
+    let mixer = null;
+    const morphMeshes = [];
+    const clock = new THREE.Clock();
+
+    const scene = new THREE.Scene();
+
+    const getSize = () => ({
+      w: Math.max(stage.clientWidth || 260, 1),
+      h: Math.max(stage.clientHeight || 260, 1)
+    });
+
+    const initSize = getSize();
+    const camera = new THREE.PerspectiveCamera(35, initSize.w / initSize.h, 0.1, 100);
+    camera.position.set(0, 1.35, 2.6);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(initSize.w, initSize.h);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    stage.prepend(renderer.domElement);
+
+    const ambientLight = new THREE.AmbientLight(0xffffff, 1.4);
+    scene.add(ambientLight);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.0);
+    keyLight.position.set(2, 4, 3);
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x66ccff, 1.0);
+    rimLight.position.set(-2, 2, -2);
+    scene.add(rimLight);
+
+    const loader = new GLTFLoader();
+    loader.load(
+      MODEL_URL,
+      (gltf) => {
+        avatarRoot = gltf.scene;
+
+        // Auto-frame model cleanly inside view
+        const box = new THREE.Box3().setFromObject(avatarRoot);
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
+
+        const maxDim = Math.max(size.x, size.y, size.z) || 1;
+        const scaleFactor = 1.8 / maxDim;
+        avatarRoot.scale.setScalar(scaleFactor);
+
+        box.setFromObject(avatarRoot);
+        box.getCenter(center);
+        avatarRoot.position.x -= center.x;
+        avatarRoot.position.y -= box.min.y + (box.max.y - box.min.y) * 0.15;
+        avatarRoot.position.z -= center.z;
+
+        scene.add(avatarRoot);
+
+        avatarRoot.traverse((obj) => {
+          if (obj.isMesh && obj.morphTargetInfluences && obj.morphTargetDictionary) {
+            morphMeshes.push(obj);
+          }
+        });
+
+        if (gltf.animations && gltf.animations.length > 0) {
+          mixer = new THREE.AnimationMixer(avatarRoot);
+          const action = mixer.clipAction(gltf.animations[0]);
+          action.play();
+        }
+
+        if (statusEl) statusEl.style.display = 'none';
+      },
+      (xhr) => {
+        if (statusEl && xhr.total) {
+          const pct = Math.min(100, Math.round((xhr.loaded / xhr.total) * 100));
+          statusEl.textContent = `Loading 3D Shree... ${pct}%`;
+        }
+      },
+      (err) => {
+        console.error('3D GLB load error:', err);
+        if (statusEl) statusEl.textContent = '3D load failed (check link/access)';
+      }
+    );
+
+    const resizeRenderer = () => {
+      const { w, h } = getSize();
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    };
+
+    window.addEventListener('resize', resizeRenderer);
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const delta = clock.getDelta();
+      const elapsed = clock.getElapsedTime();
+
+      if (mixer) mixer.update(delta);
+
+      if (avatarRoot) {
+        // Subtle idle breathing / sway
+        avatarRoot.rotation.y = Math.sin(elapsed * 0.8) * 0.12;
+        if (isSpeaking) {
+          avatarRoot.position.y += Math.sin(elapsed * 14) * 0.0012;
+        }
+      }
+
+      // Morph-target lip sync if available on the mesh
+      for (const mesh of morphMeshes) {
+        const dict = mesh.morphTargetDictionary;
+        const mouthKey = Object.keys(dict).find((k) =>
+          /mouth|jaw|viseme|aa|oh|open/i.test(k)
+        );
+        if (mouthKey !== undefined) {
+          const idx = dict[mouthKey];
+          const targetVal = isSpeaking ? Math.abs(Math.sin(elapsed * 12)) * 0.85 : 0;
+          mesh.morphTargetInfluences[idx] += (targetVal - mesh.morphTargetInfluences[idx]) * 0.35;
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    animate();
+
+    const setAvatarOnly = (forceState) => {
+      isAvatarOnly = typeof forceState === 'boolean' ? forceState : !isAvatarOnly;
+      document.body.classList.toggle('avatar-only-mode', isAvatarOnly);
+
+      if (isAvatarOnly) {
+        const shreeBtn = document.getElementById('modeShreeBtn');
+        if (shreeBtn) shreeBtn.click();
+      }
+      if (avatarOnlyBtn) {
+        avatarOnlyBtn.textContent = isAvatarOnly ? 'EXIT AVATAR' : 'AVATAR ONLY';
+      }
+      requestAnimationFrame(resizeRenderer);
+    };
+
+    if (avatarOnlyBtn) {
+      avatarOnlyBtn.addEventListener('click', () => setAvatarOnly());
+    }
+
+    // Tap full-screen avatar to return to normal HUD
+    stage.addEventListener('click', () => {
+      if (isAvatarOnly) setAvatarOnly(false);
+    });
+
+    window.Shree3D = {
+      setSpeaking: (val) => {
+        isSpeaking = Boolean(val);
+      },
+      setAvatarOnly,
+      refreshSize: resizeRenderer
+    };
+  </script>
 
   <script src="app.js"></script>
 </body>
