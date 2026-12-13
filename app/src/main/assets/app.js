@@ -83,7 +83,7 @@ const STATE = {
   voiceEnabled: true,
   voiceRate: 0.88,
   voicePitch: 1.28,
-  subtitlesVisible: false,
+  subtitlesVisible: localStorage.getItem("SHREE_SUBTITLES") !== "false",
   focusMode: localStorage.getItem(FOCUS_MODE_STORAGE) === "true",
   activeSkill: "READY // SHREE",
   dadLocked: true,
@@ -144,6 +144,7 @@ function syncSubtitlesVisibility() {
 
 function toggleSubtitles() {
   STATE.subtitlesVisible = !STATE.subtitlesVisible;
+  localStorage.setItem("SHREE_SUBTITLES", String(STATE.subtitlesVisible));
   syncSubtitlesVisibility();
 }
 
@@ -200,7 +201,6 @@ if (voiceModeBtn) {
 }
 
 if (subtitlesToggleBtn) subtitlesToggleBtn.addEventListener("click", toggleSubtitles);
-if (replyCardEl) replyCardEl.addEventListener("click", toggleSubtitles);
 
 if (sendBtn) sendBtn.addEventListener("click", submitCommandFromInput);
 if (commandInput) {
@@ -299,7 +299,7 @@ function getActiveVoice() {
   return all[savedKey] || SHREE_BUILTIN_VOICES.shree;
 }
 
-function syncHiddenVoiceSelect(showMenu = false) {
+function syncHiddenVoiceSelect(showMenu = true) {
   if (!languageVoiceSelectEl) return;
   const all = getAllVoices();
   const active = getActiveVoice();
@@ -348,7 +348,7 @@ function setActiveVoiceByName(name, voiceId = null, lang = "hi") {
   }
 
   localStorage.setItem(SHREE_ACTIVE_VOICE_STORAGE, cleanName);
-  syncHiddenVoiceSelect(false);
+  syncHiddenVoiceSelect(true);
   return {
     ok: true,
     voice: updated[cleanName],
@@ -1465,12 +1465,43 @@ if (bgCanvas && bgCtx) {
   })();
 }
 
-syncHiddenVoiceSelect(false);
+syncHiddenVoiceSelect(true);
 syncSubtitlesVisibility();
 if (STATE.focusMode) {
   setFocusAvatarOnly(true);
 }
 renderSkillChips();
+
+/* ---------------- 8. SETTINGS MENU (3 dots) ---------------- */
+const menuBtnEl = document.getElementById("menuBtn");
+const menuPanelEl = document.getElementById("menuPanel");
+
+function setMenuOpen(open) {
+  if (!menuPanelEl) return;
+  menuPanelEl.classList.toggle("hidden", !open);
+  if (menuBtnEl) menuBtnEl.setAttribute("aria-expanded", String(open));
+}
+
+if (menuBtnEl && menuPanelEl) {
+  menuBtnEl.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setMenuOpen(menuPanelEl.classList.contains("hidden"));
+  });
+  // menu ke bahar kahin bhi tap karo to band ho jaye
+  document.addEventListener("click", (e) => {
+    if (menuPanelEl.classList.contains("hidden")) return;
+    if (menuPanelEl.contains(e.target) || menuBtnEl.contains(e.target)) return;
+    setMenuOpen(false);
+  });
+  [modeOrbBtn, modeShreeBtn, focusAvatarBtn].forEach((btn) => {
+    if (btn) btn.addEventListener("click", () => setMenuOpen(false));
+  });
+  if (skillChipsContainerEl) {
+    skillChipsContainerEl.addEventListener("click", (e) => {
+      if (e.target.closest("span")) setMenuOpen(false);
+    });
+  }
+}
 
 // Android ko batao ki app.js poori tarah load ho gayi (self-update safety)
 try {

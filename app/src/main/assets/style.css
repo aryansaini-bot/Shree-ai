@@ -24,7 +24,7 @@ body {
   z-index: 1;
   max-width: 480px;
   margin: 0 auto;
-  padding: 12px 14px 82px;
+  padding: 20px 14px 82px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -218,9 +218,11 @@ body {
 .hint-tag { color: #f59e0b; }
 
 .speech-text {
-  font-size: 14px;
-  line-height: 1.45;
+  font-size: 15px;
+  line-height: 1.5;
   color: #f8fafc;
+  max-height: 30vh;
+  overflow-y: auto;
 }
 
 .media-frame-wrap iframe {
@@ -323,6 +325,8 @@ body {
   display: none !important;
 }
 
+body.focus-avatar-only .menu-btn,
+body.focus-avatar-only .menu-panel,
 body.focus-avatar-only .hud-topbar,
 body.focus-avatar-only .control-row,
 body.focus-avatar-only .glass-card,
@@ -350,4 +354,92 @@ body.focus-avatar-only .avatar-ring.is-3d {
   border: none;
   border-radius: 0;
   box-shadow: none;
+}
+
+/* ---------- 3-dot settings menu ---------- */
+.menu-btn {
+  position: fixed;
+  top: 10px;
+  right: 10px;
+  z-index: 50;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: rgba(12, 24, 46, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  backdrop-filter: blur(10px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.menu-btn span {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #38bdf8;
+  box-shadow: 0 0 6px #38bdf8;
+}
+
+.menu-panel {
+  position: fixed;
+  top: 58px;
+  right: 10px;
+  z-index: 55;
+  width: min(300px, calc(100vw - 20px));
+  max-height: calc(100vh - 150px);
+  overflow-y: auto;
+  background: rgba(8, 18, 36, 0.97);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 16px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+}
+
+.menu-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #64748b;
+  margin-bottom: 6px;
+}
+
+.menu-row.two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.hud-btn.wide {
+  display: block;
+  width: 100%;
+  margin-bottom: 6px;
+}
+
+.menu-select {
+  width: 100%;
+  background: rgba(15, 29, 54, 0.95);
+  color: #e2f1ff;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 10px;
+  padding: 9px;
+  font-size: 12px;
+  outline: none;
+}
+
+.menu-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #94a3b8;
+  border-top: 1px solid rgba(56, 189, 248, 0.15);
+  padding-top: 8px;
 }

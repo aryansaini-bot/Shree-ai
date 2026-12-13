@@ -20,32 +20,24 @@
 
   <button id="exitFocusBtn" class="hud-btn hidden">SHOW UI</button>
 
-  <div class="hud-container">
-    <header class="hud-topbar">
-      <div class="brand-box">
-        <img src="shree-icon.png" alt="Shree" class="brand-icon" />
-        <span class="pulse-dot"></span>
-        <span>SHREE</span>
-      </div>
-      <div class="telemetry-strip">
-        <span id="hudClock">00:00:00</span>
-        <span id="batStat">BAT: --%</span>
-        <span id="netStat">NET: --</span>
-        <span id="memStat">MEM: 0</span>
-      </div>
-    </header>
+  <!-- 3 dots: saari settings yahin -->
+  <button id="menuBtn" class="menu-btn" aria-label="Settings" aria-expanded="false">
+    <span></span><span></span><span></span>
+  </button>
 
-    <div class="control-row">
-      <button id="modeOrbBtn" class="hud-btn active">ORB</button>
-      <button id="modeShreeBtn" class="hud-btn">SHREE 3D</button>
-      <button id="focusAvatarBtn" class="hud-btn">AVATAR ONLY</button>
+  <div id="menuPanel" class="menu-panel hidden">
+    <div class="menu-group">
+      <div class="menu-label">MODE</div>
+      <div class="menu-row two">
+        <button id="modeOrbBtn" class="hud-btn active">TYPING MODE</button>
+        <button id="modeShreeBtn" class="hud-btn">VOICE MODE</button>
+      </div>
     </div>
 
-    <div class="control-row">
-      <button id="voiceModeBtn" class="hud-btn">VOICE: ON</button>
-      <button id="subtitlesToggleBtn" class="hud-btn">SUBTITLES: OFF</button>
-      <button id="avatarOnlyQuickBtn" class="hud-btn">ONLY AVATAR</button>
-      <select id="languageVoiceSelect" hidden aria-hidden="true" data-default-voice="shree">
+    <div class="menu-group">
+      <div class="menu-label">VOICE</div>
+      <button id="voiceModeBtn" class="hud-btn wide">VOICE: ON</button>
+      <select id="languageVoiceSelect" class="menu-select" data-default-voice="shree">
         <option value="shree" data-voice-id="ZTRlrFUWS8Uos0xZjRIX" data-lang="hi" data-speed="0.92" selected>Shree (HI)</option>
         <option value="desi" data-voice-id="FK0rLKn1gdFjYpbmOFYc" data-lang="hi" data-speed="0.95">Desi (HI)</option>
         <option value="love" data-voice-id="aNnO65TW7CZj1Y6Xu59X" data-lang="hi" data-speed="0.92">Love (HI)</option>
@@ -54,6 +46,26 @@
       </select>
     </div>
 
+    <div class="menu-group">
+      <div class="menu-label">DISPLAY</div>
+      <button id="subtitlesToggleBtn" class="hud-btn wide">SUBTITLES: ON</button>
+      <button id="focusAvatarBtn" class="hud-btn wide">AVATAR ONLY</button>
+    </div>
+
+    <div class="menu-group">
+      <div class="menu-label">SKILLS</div>
+      <div id="skillChipsContainer" class="skill-chips"></div>
+    </div>
+
+    <div class="menu-info">
+      <span id="hudClock">00:00:00</span>
+      <span id="batStat">BAT: --%</span>
+      <span id="netStat">NET: --</span>
+      <span id="memStat">MEM: 0</span>
+    </div>
+  </div>
+
+  <div class="hud-container">
     <section class="core-stage">
       <div id="orbWrapper" class="orb-wrapper">
         <canvas id="orbCanvas" width="240" height="240"></canvas>
@@ -75,7 +87,6 @@
     <section id="replyCard" class="glass-card">
       <div class="card-header">
         <span id="activeSkillTag" class="skill-tag">SKILL: READY // SHREE</span>
-        <span id="subtitlesToggleHint" class="hint-tag">SUBTITLES: OFF (TAP)</span>
       </div>
       <p id="speechText" class="speech-text hidden"></p>
     </section>
@@ -88,10 +99,6 @@
       <div class="media-frame-wrap">
         <iframe id="mediaFrame" allow="autoplay; encrypted-media" allowfullscreen></iframe>
       </div>
-    </section>
-
-    <section class="glass-card skills-card">
-      <div id="skillChipsContainer" class="skill-chips"></div>
     </section>
   </div>
 
