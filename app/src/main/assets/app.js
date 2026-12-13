@@ -396,6 +396,11 @@ const avatar3D = {
   blobUrl: null
 };
 
+function setAvatarStatus(label) {
+  STATE.activeSkill = label.toUpperCase();
+  if (activeSkillTagEl) activeSkillTagEl.textContent = `SKILL: ${STATE.activeSkill}`;
+}
+
 function syncSubtitlesVisibility() {
   if (speechTextEl) {
     speechTextEl.classList.toggle("hidden", !STATE.subtitlesVisible);
@@ -459,9 +464,6 @@ function collectAvatarRigParts(root) {
 }
 
 async function resolveGlbSourceUrl() {
-  const token = (localStorage.getItem(SELF_UPDATE_CONFIG.tokenStorageKey) || "").trim();
-  const headers = token ? { Authorization: `Bearer ${token}` } : {};
-
   try {
     if ("caches" in window) {
       const cache = await caches.open(SHREE_GLB_CACHE_KEY);
@@ -472,7 +474,7 @@ async function resolveGlbSourceUrl() {
         avatar3D.blobUrl = URL.createObjectURL(blob);
         return avatar3D.blobUrl;
       }
-      const netRes = await fetch(SHREE_GLB_URL, { headers });
+      const netRes = await fetch(SHREE_GLB_URL);
       if (netRes.ok) {
         await cache.put(SHREE_GLB_URL, netRes.clone());
         const blob = await netRes.blob();
@@ -489,11 +491,15 @@ async function resolveGlbSourceUrl() {
 function initShree3DAvatar() {
   if (avatar3D.ready || avatar3D.loading) return;
   const THREE = window.THREE;
-  const GLTFLoader = window.THREE?.GLTFLoader || window.GLTFLoader;
+  const GLTFLoader = window.GLTFLoader || window.THREE?.GLTFLoader;
   const container = document.getElementById("shree3dCanvasHost");
-  if (!THREE || !GLTFLoader || !container) return;
+  if (!THREE || !GLTFLoader || !container) {
+    setAvatarStatus("3D LOADER MISSING");
+    return;
+  }
 
   avatar3D.loading = true;
+  setAvatarStatus("3D LOADING...");
   avatar3D.clock = new THREE.Clock();
 
   const scene = new THREE.Scene();
@@ -558,11 +564,14 @@ function initShree3DAvatar() {
         if (livePhotoWrapperEl) livePhotoWrapperEl.classList.add("is-3d");
         avatar3D.ready = true;
         avatar3D.loading = false;
+        setAvatarStatus("SHREE 3D READY");
         resize3DAvatar();
       },
       undefined,
-      () => {
+      (err) => {
         avatar3D.loading = false;
+        setAvatarStatus("3D LOAD FAILED");
+        if (speechTextEl) speechTextEl.textContent = `"3D model error: ${err?.message || "load failed"}"`;
       }
     );
   });
@@ -624,8 +633,7 @@ function setLipSyncActive(active, durationMs = 2600) {
 
 function speakResponse(text, skillLabel = null) {
   if (skillLabel) {
-    STATE.activeSkill = skillLabel.toUpperCase();
-    if (activeSkillTagEl) activeSkillTagEl.textContent = `SKILL: ${STATE.activeSkill}`;
+    setAvatarStatus(skillLabel);
   }
   const finalText = (text || "").trim();
   if (!finalText) return;
@@ -723,7 +731,6 @@ async function handleCommand(rawText) {
   if (!input) return;
   const lower = input.toLowerCase();
 
-  // Avatar-only / Focus mode commands
   if (
     lower === "avatar only" ||
     lower === "sirf avatar" ||
@@ -746,7 +753,6 @@ async function handleCommand(rawText) {
     return;
   }
 
-  // Pending self-update confirmation
   if (pendingSelfUpdate) {
     if (["haan", "ha", "yes"].includes(lower) || lower.includes("apply") || lower.includes("confirm")) {
       setVisualMood("thinking");
@@ -764,7 +770,6 @@ async function handleCommand(rawText) {
     }
   }
 
-  // API & Model & GitHub Token commands
   const apiMatch = input.match(/^(?:set\s+api(?:\s+key)?|api\s+key)\s+([^\s]+)$/i);
   if (apiMatch) {
     const provider = setShreeApiKey(apiMatch[1]);
@@ -786,7 +791,6 @@ async function handleCommand(rawText) {
     return;
   }
 
-  // Live voice tuning
   const rateMatch = input.match(/^voice\s+rate\s+([0-9]+(?:\.[0-9]+)?)$/i);
   if (rateMatch) {
     STATE.voiceRate = Math.min(2, Math.max(0.4, parseFloat(rateMatch[1])));
@@ -801,7 +805,6 @@ async function handleCommand(rawText) {
     return;
   }
 
-  // Self-coding / Self-update command
   const selfUpdateMatch = input.match(/^(?:self\s*update|khud\s+me(?:in)?\s+badlav(?:\s+karo)?)\s+(.+)$/i);
   if (selfUpdateMatch) {
     setVisualMood("thinking");
@@ -813,7 +816,6 @@ async function handleCommand(rawText) {
     return;
   }
 
-  // Instant GitHub Skill Ingestion
   const learnSkillMatch = input.match(/^(?:learn\s+skill|ingest\s+skill|skill\s+add)\s+([^\s]+)$/i);
   if (learnSkillMatch) {
     setVisualMood("thinking");
@@ -826,7 +828,6 @@ async function handleCommand(rawText) {
     return;
   }
 
-  // Ironclad Memory commands
   const remMatch = input.match(/^(?:remember|yaad\s+rakho)\s+(.+)$/i);
   if (remMatch) {
     saveMemory(remMatch[1]);
@@ -847,7 +848,6 @@ async function handleCommand(rawText) {
     return;
   }
 
-  // Smart Tracker commands
   const trackMatch = input.match(/^(?:track|log\s+entry)\s+(.+)$/i);
   if (trackMatch) {
     addTrackerEntry(trackMatch[1]);
@@ -863,7 +863,6 @@ async function handleCommand(rawText) {
     return;
   }
 
-  // In-HUD YouTube / Media playback
   if (lower.startsWith("play ") || lower.startsWith("chalao ")) {
     const query = input.replace(/^(play|chalao)\s+/i, "").trim();
     openInHudMedia(query);
@@ -871,13 +870,11 @@ async function handleCommand(rawText) {
     return;
   }
 
-  // System Scan & Telemetry
   if (lower === "system scan" || lower === "system status") {
     speakResponse(getSystemTelemetrySummary(), "SYSTEM SCAN");
     return;
   }
 
-  // Browser Autopilot / Web Search
   if (lower.startsWith("search ") || lower === "browser autopilot") {
     const q = lower === "browser autopilot" ? "latest AI news" : input.replace(/^search\s+/i, "").trim();
     const ok = triggerAndroidAction("BROWSER_SEARCH", q);
@@ -886,7 +883,6 @@ async function handleCommand(rawText) {
     return;
   }
 
-  // Android App / Click / Call controls
   if (lower.startsWith("open ") || lower.startsWith("kholo ")) {
     const appTarget = input.replace(/^(open|kholo)\s+/i, "").trim();
     const pkgMap = {
@@ -917,7 +913,6 @@ async function handleCommand(rawText) {
     return;
   }
 
-  // Default: AI Conversation with Automatic Ironclad Memory
   setVisualMood("thinking");
   try {
     const reply = await askShreeAI(input);
@@ -1011,7 +1006,6 @@ if (micBtn) {
   });
 }
 
-// Reactive 3D-feel Particle Orb Animation
 const orbCanvas = document.getElementById("orbCanvas");
 const orbCtx = orbCanvas ? orbCanvas.getContext("2d") : null;
 const orbDots = Array.from({ length: 140 }, (_, i) => ({
@@ -1063,7 +1057,6 @@ function animateOrb(t) {
 }
 requestAnimationFrame(animateOrb);
 
-// Background ambient particles
 const bgCanvas = document.getElementById("hudCanvas");
 const bgCtx = bgCanvas ? bgCanvas.getContext("2d") : null;
 let bgParticles = [];
