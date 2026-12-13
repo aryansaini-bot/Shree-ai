@@ -75,7 +75,10 @@ const SELF_UPDATE_CONFIG = {
 };
 
 const BASE_SYSTEM_PROMPT =
-  "Tum Shree ho. Ek 10 saal ki ladki ki tarah smooth, thoda slow aur bilkul clear aawaaz mein bolne wale style mein jawab do. Har baat mein 'Dad' ya kisi ka naam mat lo. Sirf jab zaroorat ho tabhi address karo aur tab bhi sirf 'Dad' bolo. Seedha, short aur kaam ka jawab do.";
+  "Tum Shree ho. Ek 10 saal ki ladki ki tarah smooth, thoda slow aur bilkul clear aawaaz mein bolne wale style mein jawab do. " +
+  "Seedha, short aur kaam ka jawab do. Har jawab sirf us sawal ke hisaab se naya likho. " +
+  "Jawab ke ant mein koi bhi fixed ya rata-rataya vakya kabhi mat jodo. " +
+  "'Dad' ya kisi ka naam har baat mein mat lo; sirf kabhi-kabhi, jab bahut zaroori ho.";
 
 const STATE = {
   mode: "orb",
@@ -474,21 +477,30 @@ function clearMemories() {
   updateTelemetry();
 }
 
-function autoRememberExchange(userText, assistantReply) {
+function autoRememberExchange(userText) {
+  // Sirf user ki baat yaad rakhte hain. Shree ke apne jawab yaad rakhne se wahi vakya dobara-dobara aane lagte the.
   const cleanUser = (userText || "").trim();
-  const cleanReply = (assistantReply || "").trim();
   if (!cleanUser || cleanUser.length < 4) return;
-  if (/^(set\s+api|api\s+key|set\s+model|set\s+gh|set\s+github|shree\s+change)/i.test(cleanUser)) return;
-  const entry = cleanReply
-    ? `User: ${cleanUser.slice(0, 140)} | Shree: ${cleanReply.slice(0, 140)}`
-    : `User: ${cleanUser.slice(0, 220)}`;
-  saveMemory(entry);
+  if (/^(set\s+api|api\s+key|set\s+model|set\s+gh|set\s+github|set\s+eleven|shree\s+change)/i.test(cleanUser)) return;
+  if (/^(sk_|sk-|AIza)/.test(cleanUser)) return; // kabhi key yaad nahi rakhni
+  saveMemory(cleanUser.slice(0, 200));
+}
+
+function cleanMemoryEntry(entry) {
+  // Purane format "User: ... | Shree: ..." se sirf user wala hissa lo
+  let text = String(entry || "");
+  text = text.replace(/^User:\s*/i, "").replace(/\s*\|\s*Shree:.*$/i, "").trim();
+  if (!text || /apna kaam karo/i.test(text)) return "";
+  return text;
 }
 
 function buildSystemPromptWithMemory() {
-  const memories = getMemories();
+  const memories = getMemories().map(cleanMemoryEntry).filter(Boolean).slice(0, 12);
   if (!memories.length) return BASE_SYSTEM_PROMPT;
-  return `${BASE_SYSTEM_PROMPT}\n\nSaved User Memory:\n- ${memories.slice(0, 20).join("\n- ")}`;
+  return (
+    `${BASE_SYSTEM_PROMPT}\n\nUser ne pehle ye baatein kahi thin (sirf background ke liye; inhe dohrana mat):\n- ` +
+    memories.join("\n- ")
+  );
 }
 
 /* ---------------- 2. INSTANT SKILL INGESTION (GITHUB) ---------------- */
@@ -582,8 +594,49 @@ function addTrackerEntry(entry) {
 }
 
 /* ---------------- 4. API & MODEL ROUTING ---------------- */
+// Key dekh ke pehchano ki kiski hai: ElevenLabs (sk_ ya 32 hex), Claude (sk-ant-), OpenAI (sk-), warna Gemini
+function classifyApiKey(key) {
+  const k = (key || "").trim();
+  if (/^sk_[A-Za-z0-9]{20,}$/.test(k) || /^[a-f0-9]{32}$/i.test(k)) return "elevenlabs";
+  if (/^sk-ant-/i.test(k)) return "claude";
+  if (/^sk-[A-Za-z0-9_-]{10,}/i.test(k)) return "openai";
+  return "gemini";
+}
+
 function detectApiProvider(key) {
-  return /^sk-[A-Za-z0-9_-]{10,}/i.test((key || "").trim()) ? "openai" : "gemini";
+  return classifyApiKey(key) === "openai" ? "openai" : "gemini";
+}
+
+// Koi bhi key do, ye khud sahi jagah save kar dega
+function saveAnyApiKey(rawKey) {
+  const key = (rawKey || "").trim();
+  if (!key) return null;
+  const kind = classifyApiKey(key);
+  if (kind === "elevenlabs") {
+    localStorage.setItem(SHREE_ELEVENLABS_KEY_STORAGE, key);
+    return {
+      label: "VOICE PACK",
+      message: "Ye ElevenLabs ki key hai, isliye ise voice ke liye save kar diya. Jawab ke liye Gemini ya OpenAI ki key alag se set karein."
+    };
+  }
+  if (kind === "claude") {
+    return { label: "API SETUP", message: "Claude ki key abhi support nahi hai. Gemini ya OpenAI ki key set karein." };
+  }
+  const provider = setShreeApiKey(key);
+  return { label: "API SETUP", message: `${provider === "openai" ? "OpenAI" : "Gemini"} API key save ho gayi hai.` };
+}
+
+// Pehle galti se Gemini wali jagah save hui ElevenLabs key ko sahi jagah le jao
+function migrateMisplacedKeys() {
+  const key = getShreeApiKey();
+  if (key && classifyApiKey(key) === "elevenlabs") {
+    if (!localStorage.getItem(SHREE_ELEVENLABS_KEY_STORAGE)) {
+      localStorage.setItem(SHREE_ELEVENLABS_KEY_STORAGE, key);
+    }
+    localStorage.removeItem(SHREE_API_KEY_STORAGE);
+    localStorage.removeItem(SHREE_API_KEY_STORAGE_OLD);
+    localStorage.removeItem(SHREE_PROVIDER_STORAGE);
+  }
 }
 
 function getShreeApiKey() {
@@ -1179,7 +1232,7 @@ async function handleCommand(rawText) {
     return;
   }
 
-  const elKeyMatch = input.match(/^(?:set\s+eleven(?:labs)?\s+api(?:\s+key)?|eleven(?:labs)?\s+key)\s+([^\s]+)$/i);
+  const elKeyMatch = input.match(/^(?:set\s+)?(?:eleven\s?labs|11\s?labs)\s+(?:api\s+)?(?:key\s+)?([^\s]+)$/i);
   if (elKeyMatch) {
     localStorage.setItem(SHREE_ELEVENLABS_KEY_STORAGE, elKeyMatch[1].trim());
     speakResponse("ElevenLabs API key save ho gayi hai.", "VOICE PACK");
@@ -1227,8 +1280,16 @@ async function handleCommand(rawText) {
 
   const apiMatch = input.match(/^(?:set\s+api(?:\s+key)?|api\s+key)\s+([^\s]+)$/i);
   if (apiMatch) {
-    const provider = setShreeApiKey(apiMatch[1]);
-    speakResponse(`${provider === "openai" ? "OpenAI" : "Gemini"} API key save ho gayi hai.`, "API SETUP");
+    const saved = saveAnyApiKey(apiMatch[1]);
+    if (saved) speakResponse(saved.message, saved.label);
+    return;
+  }
+
+  // Sirf key paste kar do to bhi chalega, app khud pehchan lega ki kiski key hai
+  const bareKeyMatch = input.match(/^(sk_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{30,})$/);
+  if (bareKeyMatch) {
+    const saved = saveAnyApiKey(bareKeyMatch[1]);
+    if (saved) speakResponse(saved.message, saved.label);
     return;
   }
 
@@ -1372,7 +1433,7 @@ async function handleCommand(rawText) {
   try {
     const reply = await askShreeAI(input);
     if (reply) {
-      autoRememberExchange(input, reply);
+      autoRememberExchange(input);
       speakResponse(reply, STATE.activeSkill);
     }
   } catch (err) {
@@ -1465,6 +1526,7 @@ if (bgCanvas && bgCtx) {
   })();
 }
 
+migrateMisplacedKeys();
 syncHiddenVoiceSelect(true);
 syncSubtitlesVisibility();
 if (STATE.focusMode) {
