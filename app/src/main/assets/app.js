@@ -51,7 +51,16 @@ const SHREE_BUILTIN_VOICES = {
   }
 };
 
-const SHREE_GLB_URL = "https://github.com/aryansaini-bot/Shree-ai/releases/download/v1.0/shree.glb";
+// App ke andar rakhi halki GLB (80k triangles, ~4 MB). Asli 88 MB wali file GitHub release mein hai, app use nahi karti.
+const SHREE_GLB_URL = "./shree.glb";
+// Is model ke chehre ke coordinates (model ke apne units mein). Model badlo to ye bhi badlo.
+const AVATAR_FACE = {
+  mouth: [-0.001, 0.667, 0.153], // hont ki line ka center (x, y, z-front)
+  jawDrop: 0.016,                // muh poora khulne par jaw kitna neeche aayega
+  headCenterY: 0.69,             // camera kahan dekhega
+  viewHalfH: 0.22,               // camera ko kitna upar-neeche dikhana hai
+  viewHalfW: 0.19                // camera ko kitna left-right dikhana hai
+};
 const SHREE_GLB_CACHE_KEY = "SHREE_3D_AVATAR_CACHE_V1";
 
 const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
@@ -415,14 +424,17 @@ async function speakWithElevenLabs(text, voiceObj) {
   audio.onplay = () => setLipSyncActive(true, 0);
   audio.onended = () => {
     setLipSyncActive(false, 0);
+    detachLipAnalyser();
     stopCurrentAudio();
   };
   audio.onerror = () => {
     setLipSyncActive(false, 0);
+    detachLipAnalyser();
     stopCurrentAudio();
   };
 
   setLipSyncActive(true, 6000);
+  await attachLipAnalyser(audio); // awaaz ki loudness se lips sync
   await audio.play();
   return true;
 }
@@ -760,8 +772,34 @@ const avatar3D = {
   jawOrHeadNodes: [],
   ready: false,
   loading: false,
-  blobUrl: null
+  blobUrl: null,
+  jawUniforms: null
 };
+
+const lip = {
+  level: 0,        // 0..1 smooth jaw level
+  ctx: null,       // AudioContext (ElevenLabs awaaz ki loudness padhne ke liye)
+  analyser: null,
+  data: null,
+  source: null
+};
+
+function frameAvatarCamera() {
+  const cam = avatar3D.camera;
+  if (!cam) return;
+  const host = document.getElementById("shree3dCanvasHost") || livePhotoWrapperEl;
+  const w = Math.max(1, host ? host.clientWidth : window.innerWidth);
+  const h = Math.max(1, host ? host.clientHeight : window.innerHeight);
+  const aspect = w / h;
+  const tanHalf = Math.tan((cam.fov * Math.PI) / 360);
+  const distV = AVATAR_FACE.viewHalfH / tanHalf;
+  const distH = AVATAR_FACE.viewHalfW / (tanHalf * aspect);
+  const dist = Math.max(distV, distH);
+  cam.position.set(0, AVATAR_FACE.headCenterY, AVATAR_FACE.mouth[2] + dist);
+  cam.lookAt(0, AVATAR_FACE.headCenterY, 0);
+  cam.near = 0.05;
+  cam.far = 20;
+}
 
 function resize3DAvatar() {
   if (!avatar3D.renderer || !avatar3D.camera) return;
@@ -769,6 +807,7 @@ function resize3DAvatar() {
   const w = Math.max(1, host ? host.clientWidth : window.innerWidth);
   const h = Math.max(1, host ? host.clientHeight : window.innerHeight);
   avatar3D.camera.aspect = w / h;
+  frameAvatarCamera();
   avatar3D.camera.updateProjectionMatrix();
   avatar3D.renderer.setSize(w, h, false);
 }
@@ -799,28 +838,103 @@ function collectAvatarRigParts(root) {
   });
 }
 
-async function resolveGlbSourceUrl() {
-  try {
-    if ("caches" in window) {
-      const cache = await caches.open(SHREE_GLB_CACHE_KEY);
-      const cachedRes = await cache.match(SHREE_GLB_URL);
-      if (cachedRes && cachedRes.ok) {
-        const blob = await cachedRes.blob();
-        if (avatar3D.blobUrl) URL.revokeObjectURL(avatar3D.blobUrl);
-        avatar3D.blobUrl = URL.createObjectURL(blob);
-        return avatar3D.blobUrl;
-      }
-      const netRes = await fetch(SHREE_GLB_URL);
-      if (netRes.ok) {
-        await cache.put(SHREE_GLB_URL, netRes.clone());
-        const blob = await netRes.blob();
-        if (avatar3D.blobUrl) URL.revokeObjectURL(avatar3D.blobUrl);
-        avatar3D.blobUrl = URL.createObjectURL(blob);
-        return avatar3D.blobUrl;
-      }
-    }
-  } catch (_) {}
+// GLB mein jaw/blendshape nahi hai, isliye vertex shader se niche ka chehra (hont + thodi) neeche khiskate hain.
+function installJawShader(root) {
+  const THREE = window.THREE;
+  const [mx, my, mz] = AVATAR_FACE.mouth;
+  avatar3D.jawUniforms = {
+    uJaw: { value: 0 },
+    uMouth: { value: new THREE.Vector3(mx, my, mz) },
+    uDrop: { value: AVATAR_FACE.jawDrop }
+  };
 
+  root.traverse((obj) => {
+    if (!obj.isMesh) return;
+    const old = obj.material;
+    // Photo texture pehle se lit hai, isliye unlit material (asli rang bante hain)
+    const mat = new THREE.MeshBasicMaterial({ map: old.map || null, side: THREE.DoubleSide });
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uJaw = avatar3D.jawUniforms.uJaw;
+      shader.uniforms.uMouth = avatar3D.jawUniforms.uMouth;
+      shader.uniforms.uDrop = avatar3D.jawUniforms.uDrop;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "#include <common>",
+          "#include <common>\nuniform float uJaw;\nuniform vec3 uMouth;\nuniform float uDrop;"
+        )
+        .replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+          float wLip  = 1.0 - smoothstep(uMouth.y - 0.010, uMouth.y + 0.003, position.y);
+          float wChin = smoothstep(uMouth.y - 0.105, uMouth.y - 0.065, position.y);
+          float wSide = 1.0 - smoothstep(0.045, 0.095, abs(position.x - uMouth.x));
+          float wFront = smoothstep(uMouth.z - 0.090, uMouth.z - 0.035, position.z);
+          float wJaw = wLip * wChin * wSide * wFront;
+          transformed.y -= uJaw * uDrop * wJaw;
+          transformed.z -= uJaw * uDrop * 0.25 * wJaw;`
+        );
+    };
+    mat.needsUpdate = true;
+    obj.material = mat;
+    if (old && old.dispose) old.dispose();
+  });
+}
+
+async function attachLipAnalyser(audio) {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return false;
+    if (!lip.ctx) lip.ctx = new AC();
+    if (lip.ctx.state === "suspended") await lip.ctx.resume().catch(() => {});
+    // Context chal nahi raha to element ko haath nahi lagate, warna awaaz band ho jayegi
+    if (lip.ctx.state !== "running") return false;
+
+    detachLipAnalyser();
+    const source = lip.ctx.createMediaElementSource(audio);
+    const analyser = lip.ctx.createAnalyser();
+    analyser.fftSize = 1024;
+    source.connect(analyser);
+    analyser.connect(lip.ctx.destination);
+    lip.source = source;
+    lip.analyser = analyser;
+    lip.data = new Uint8Array(analyser.fftSize);
+    return true;
+  } catch (_) {
+    lip.analyser = null;
+    return false;
+  }
+}
+
+function detachLipAnalyser() {
+  try {
+    if (lip.source) lip.source.disconnect();
+    if (lip.analyser) lip.analyser.disconnect();
+  } catch (_) {}
+  lip.source = null;
+  lip.analyser = null;
+  lip.data = null;
+}
+
+function computeLipTarget(t) {
+  if (!STATE.isSpeaking) return 0;
+  if (lip.analyser && lip.data) {
+    lip.analyser.getByteTimeDomainData(lip.data);
+    let sum = 0;
+    for (let i = 0; i < lip.data.length; i++) {
+      const v = (lip.data[i] - 128) / 128;
+      sum += v * v;
+    }
+    const rms = Math.sqrt(sum / lip.data.length);
+    return Math.min(1, Math.max(0, (rms - 0.015) * 7));
+  }
+  // Phone ki apni awaaz (TTS) ki loudness nahi mil sakti, isliye bolne jaisa natural pattern
+  const syllable = Math.abs(Math.sin(t * 9.5));
+  const word = 0.55 + 0.45 * Math.sin(t * 2.3 + 1.3);
+  const pause = Math.sin(t * 0.9) > -0.85 ? 1 : 0.15;
+  return Math.min(1, syllable * word * pause);
+}
+
+async function resolveGlbSourceUrl() {
   return SHREE_GLB_URL;
 }
 
@@ -841,8 +955,7 @@ function initShree3DAvatar() {
   const scene = new THREE.Scene();
   const w = Math.max(1, container.clientWidth || 240);
   const h = Math.max(1, container.clientHeight || 240);
-  const camera = new THREE.PerspectiveCamera(35, w / h, 0.1, 100);
-  camera.position.set(0, 1.35, 2.8);
+  const camera = new THREE.PerspectiveCamera(30, w / h, 0.05, 20);
 
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -854,21 +967,16 @@ function initShree3DAvatar() {
   container.innerHTML = "";
   container.appendChild(renderer.domElement);
 
-  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x38bdf8, 1.4);
-  hemiLight.position.set(0, 4, 2);
-  scene.add(hemiLight);
-
+  // Lights sirf tab kaam aate hain jab rigged (lit) model lagao; unlit photo model unhe ignore karta hai
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x38bdf8, 1.4));
   const keyLight = new THREE.DirectionalLight(0xf8fafc, 1.8);
   keyLight.position.set(1.5, 3, 2.5);
   scene.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight(0xc084fc, 0.9);
-  rimLight.position.set(-2, 1.5, -1.5);
-  scene.add(rimLight);
-
   avatar3D.scene = scene;
   avatar3D.camera = camera;
   avatar3D.renderer = renderer;
+  frameAvatarCamera();
 
   resolveGlbSourceUrl().then((srcUrl) => {
     const loader = new GLTFLoader();
@@ -876,25 +984,16 @@ function initShree3DAvatar() {
       srcUrl,
       (gltf) => {
         const model = gltf.scene;
-        const box = new THREE.Box3().setFromObject(model);
-        const size = new THREE.Vector3();
-        const center = new THREE.Vector3();
-        box.getSize(size);
-        box.getCenter(center);
-
-        const maxDim = Math.max(size.x, size.y, size.z) || 1;
-        const scale = 1.8 / maxDim;
-        model.scale.setScalar(scale);
-        model.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
-
         scene.add(model);
         avatar3D.model = model;
         collectAvatarRigParts(model);
 
+        // Rig na ho (sirf static mesh) to shader wala jaw lagao
+        if (!avatar3D.morphMeshes.length) installJawShader(model);
+
         if (gltf.animations && gltf.animations.length) {
           avatar3D.mixer = new THREE.AnimationMixer(model);
-          const action = avatar3D.mixer.clipAction(gltf.animations[0]);
-          action.play();
+          avatar3D.mixer.clipAction(gltf.animations[0]).play();
         }
 
         if (livePhotoWrapperEl) livePhotoWrapperEl.classList.add("is-3d");
@@ -923,18 +1022,27 @@ function initShree3DAvatar() {
 
     if (avatar3D.model) {
       const t = (now || performance.now()) * 0.001;
-      avatar3D.model.rotation.y = Math.sin(t * 0.7) * 0.08;
+      // halka sa head sway
+      avatar3D.model.rotation.y = Math.sin(t * 0.7) * 0.06;
+      avatar3D.model.rotation.x = Math.sin(t * 0.9 + 0.5) * 0.012;
 
-      const lipPulse = STATE.isSpeaking ? Math.abs(Math.sin(t * 14)) : 0;
+      // jaw level: upar jaldi khule, neeche thoda dheere band ho (natural lage)
+      const target = computeLipTarget(t);
+      lip.level += (target - lip.level) * (target > lip.level ? 0.55 : 0.28);
+      if (lip.level < 0.01) lip.level = 0;
+
+      if (avatar3D.jawUniforms) {
+        avatar3D.jawUniforms.uJaw.value = lip.level;
+      }
       for (const item of avatar3D.morphMeshes) {
         for (const idx of item.indices) {
           if (item.mesh.morphTargetInfluences[idx] !== undefined) {
-            item.mesh.morphTargetInfluences[idx] = lipPulse * 0.85;
+            item.mesh.morphTargetInfluences[idx] = lip.level * 0.85;
           }
         }
       }
-      if (!avatar3D.morphMeshes.length && avatar3D.jawOrHeadNodes.length) {
-        avatar3D.jawOrHeadNodes[0].rotation.x = STATE.isSpeaking ? lipPulse * 0.09 : 0;
+      if (!avatar3D.morphMeshes.length && !avatar3D.jawUniforms && avatar3D.jawOrHeadNodes.length) {
+        avatar3D.jawOrHeadNodes[0].rotation.x = lip.level * 0.09;
       }
     }
 
