@@ -7,6 +7,9 @@ const SHREE_SKILLS_STORAGE = "SHREE_INGESTED_SKILLS_V1";
 const SHREE_TRACKER_STORAGE = "SHREE_SMART_TRACKER_V1";
 const FOCUS_MODE_STORAGE = "SHREE_FOCUS_AVATAR_ONLY";
 
+const SHREE_GLB_URL = "https://github.com/aryansaini-bot/Shree-ai/releases/download/v1.0/shree.glb";
+const SHREE_GLB_CACHE_KEY = "SHREE_3D_AVATAR_CACHE_V1";
+
 const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 const DEFAULT_OPENAI_MODEL = "gpt-4o-mini";
 
@@ -27,7 +30,7 @@ const STATE = {
   voiceEnabled: true,
   voiceRate: 0.88,
   voicePitch: 1.28,
-  subtitlesVisible: true,
+  subtitlesVisible: false,
   focusMode: localStorage.getItem(FOCUS_MODE_STORAGE) === "true",
   activeSkill: "READY // SHREE",
   dadLocked: true,
@@ -49,6 +52,8 @@ const livePhotoWrapperEl = document.getElementById("livePhotoWrapper");
 const moodEyesEl = document.getElementById("moodEyes");
 const modeOrbBtn = document.getElementById("modeOrbBtn");
 const modeShreeBtn = document.getElementById("modeShreeBtn");
+const focusAvatarBtn = document.getElementById("focusAvatarBtn");
+const exitFocusBtn = document.getElementById("exitFocusBtn");
 const voiceModeBtn = document.getElementById("voiceModeBtn");
 const micBtn = document.getElementById("micBtn");
 const sendBtn = document.getElementById("sendBtn");
@@ -78,7 +83,7 @@ function saveMemory(fact) {
   const list = getMemories();
   if (!list.includes(clean)) {
     list.unshift(clean);
-    localStorage.setItem(SHREE_MEMORY_STORAGE, JSON.stringify(list.slice(0, 50)));
+    localStorage.setItem(SHREE_MEMORY_STORAGE, JSON.stringify(list.slice(0, 80)));
   }
   updateTelemetry();
 }
@@ -88,10 +93,21 @@ function clearMemories() {
   updateTelemetry();
 }
 
+function autoRememberExchange(userText, assistantReply) {
+  const cleanUser = (userText || "").trim();
+  const cleanReply = (assistantReply || "").trim();
+  if (!cleanUser || cleanUser.length < 4) return;
+  if (/^(set\s+api|api\s+key|set\s+model|set\s+gh|set\s+github)/i.test(cleanUser)) return;
+  const entry = cleanReply
+    ? `User: ${cleanUser.slice(0, 140)} | Shree: ${cleanReply.slice(0, 140)}`
+    : `User: ${cleanUser.slice(0, 220)}`;
+  saveMemory(entry);
+}
+
 function buildSystemPromptWithMemory() {
   const memories = getMemories();
   if (!memories.length) return BASE_SYSTEM_PROMPT;
-  return `${BASE_SYSTEM_PROMPT}\n\nSaved User Memory:\n- ${memories.slice(0, 15).join("\n- ")}`;
+  return `${BASE_SYSTEM_PROMPT}\n\nSaved User Memory:\n- ${memories.slice(0, 20).join("\n- ")}`;
 }
 
 /* ---------------- 2. INSTANT SKILL INGESTION (GITHUB) ---------------- */
@@ -130,7 +146,8 @@ function renderSkillChips() {
 }
 
 async function ingestGitHubSkill(repoInput) {
-  const match = repoInput.match(/github\.com\/([^/\s]+)\/([^/\s#?]+)/i) || repoInput.match(/^([^/\s]+)\/([^/\s]+)$/);
+  const match =
+    repoInput.match(/github\.com\/([^/\s]+)\/([^/\s#?]+)/i) || repoInput.match(/^([^/\s]+)\/([^/\s]+)$/);
   if (!match) {
     throw new Error("Valid GitHub repo URL ya owner/repo format dein.");
   }
@@ -152,8 +169,8 @@ async function ingestGitHubSkill(repoInput) {
 
   const summary = await askShreeAI(
     `Analyze GitHub repo "${owner}/${repo}" (${repoInfo.description || ""}). ` +
-    `README snippet: ${readmeSnippet}. ` +
-    `Summarize in 1 short Hinglish line what capability this skill adds to Shree.`
+      `README snippet: ${readmeSnippet}. ` +
+      `Summarize in 1 short Hinglish line what capability this skill adds to Shree.`
   );
 
   const skills = getIngestedSkills().filter((s) => s.name.toLowerCase() !== repo.toLowerCase());
@@ -219,7 +236,7 @@ function setActiveModel(modelName) {
   const clean = (modelName || "").trim();
   if (!clean) return null;
   const key = getShreeApiKey();
-  const provider = key ? getShreeProvider(key) : (/^gpt-|^o[134]-/i.test(clean) ? "openai" : "gemini");
+  const provider = key ? getShreeProvider(key) : /^gpt-|^o[134]-/i.test(clean) ? "openai" : "gemini";
   localStorage.setItem(provider === "openai" ? SHREE_OPENAI_MODEL_STORAGE : SHREE_GEMINI_MODEL_STORAGE, clean);
   return { provider, model: clean };
 }
@@ -362,7 +379,220 @@ async function applyApprovedSelfUpdate() {
   return true;
 }
 
-/* ---------------- 6. VISUAL ORB, MOOD EYES & VOICE ---------------- */
+/* ---------------- 6. 3D GLB AVATAR, LIP-SYNC & FOCUS MODE ---------------- */
+const avatar3D = {
+  renderer: null,
+  scene: null,
+  camera: null,
+  model: null,
+  mixer: null,
+  clock: null,
+  morphMeshes: [],
+  jawOrHeadNodes: [],
+  ready: false,
+  loading: false,
+  blobUrl: null
+};
+
+function syncSubtitlesVisibility() {
+  if (speechTextEl) {
+    speechTextEl.classList.toggle("hidden", !STATE.subtitlesVisible);
+  }
+  if (subtitlesHintEl) {
+    subtitlesHintEl.textContent = STATE.subtitlesVisible ? "SUBTITLES: ON (TAP)" : "SUBTITLES: OFF (TAP)";
+  }
+}
+
+function setFocusAvatarOnly(enabled) {
+  STATE.focusMode = Boolean(enabled);
+  localStorage.setItem(FOCUS_MODE_STORAGE, String(STATE.focusMode));
+  document.body.classList.toggle("shree-avatar-only", STATE.focusMode);
+  if (exitFocusBtn) {
+    exitFocusBtn.classList.toggle("hidden", !STATE.focusMode);
+  }
+  if (STATE.focusMode) {
+    setMode("shree");
+    initShree3DAvatar();
+  }
+  resize3DAvatar();
+}
+
+function resize3DAvatar() {
+  if (!avatar3D.renderer || !avatar3D.camera) return;
+  const host = document.getElementById("shree3dCanvasHost") || shreeHologramEl;
+  const w = Math.max(1, host ? host.clientWidth : window.innerWidth);
+  const h = Math.max(1, host ? host.clientHeight : window.innerHeight);
+  avatar3D.camera.aspect = w / h;
+  avatar3D.camera.updateProjectionMatrix();
+  avatar3D.renderer.setSize(w, h, false);
+}
+
+function collectAvatarRigParts(root) {
+  avatar3D.morphMeshes = [];
+  avatar3D.jawOrHeadNodes = [];
+
+  root.traverse((obj) => {
+    if (obj.isMesh) {
+      obj.frustumCulled = false;
+      if (obj.morphTargetInfluences && obj.morphTargetDictionary) {
+        const dict = obj.morphTargetDictionary;
+        const mouthKeys = Object.keys(dict).filter((k) =>
+          /mouth|jaw|lip|aa|oh|ou|viseme|smile|speak|talk/i.test(k)
+        );
+        if (mouthKeys.length) {
+          avatar3D.morphMeshes.push({
+            mesh: obj,
+            indices: mouthKeys.map((k) => dict[k])
+          });
+        }
+      }
+    }
+    if (/jaw|head|neck/i.test(obj.name || "")) {
+      avatar3D.jawOrHeadNodes.push(obj);
+    }
+  });
+}
+
+async function resolveGlbSourceUrl() {
+  const token = (localStorage.getItem(SELF_UPDATE_CONFIG.tokenStorageKey) || "").trim();
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+
+  try {
+    if ("caches" in window) {
+      const cache = await caches.open(SHREE_GLB_CACHE_KEY);
+      const cachedRes = await cache.match(SHREE_GLB_URL);
+      if (cachedRes && cachedRes.ok) {
+        const blob = await cachedRes.blob();
+        if (avatar3D.blobUrl) URL.revokeObjectURL(avatar3D.blobUrl);
+        avatar3D.blobUrl = URL.createObjectURL(blob);
+        return avatar3D.blobUrl;
+      }
+      const netRes = await fetch(SHREE_GLB_URL, { headers });
+      if (netRes.ok) {
+        await cache.put(SHREE_GLB_URL, netRes.clone());
+        const blob = await netRes.blob();
+        if (avatar3D.blobUrl) URL.revokeObjectURL(avatar3D.blobUrl);
+        avatar3D.blobUrl = URL.createObjectURL(blob);
+        return avatar3D.blobUrl;
+      }
+    }
+  } catch (_) {}
+
+  return SHREE_GLB_URL;
+}
+
+function initShree3DAvatar() {
+  if (avatar3D.ready || avatar3D.loading) return;
+  const THREE = window.THREE;
+  const GLTFLoader = window.THREE?.GLTFLoader || window.GLTFLoader;
+  const container = document.getElementById("shree3dCanvasHost") || shreeHologramEl;
+  if (!THREE || !GLTFLoader || !container) return;
+
+  avatar3D.loading = true;
+  avatar3D.clock = new THREE.Clock();
+
+  const scene = new THREE.Scene();
+  const w = Math.max(1, container.clientWidth || window.innerWidth);
+  const h = Math.max(1, container.clientHeight || window.innerHeight);
+  const camera = new THREE.PerspectiveCamera(35, w / h, 0.1, 100);
+  camera.position.set(0, 1.35, 2.8);
+
+  const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: "high-performance" });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(w, h, false);
+  if (THREE.SRGBColorSpace && "outputColorSpace" in renderer) {
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+  }
+
+  container.innerHTML = "";
+  container.appendChild(renderer.domElement);
+
+  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x38bdf8, 1.4);
+  hemiLight.position.set(0, 4, 2);
+  scene.add(hemiLight);
+
+  const keyLight = new THREE.DirectionalLight(0xf8fafc, 1.8);
+  keyLight.position.set(1.5, 3, 2.5);
+  scene.add(keyLight);
+
+  const rimLight = new THREE.DirectionalLight(0xc084fc, 0.9);
+  rimLight.position.set(-2, 1.5, -1.5);
+  scene.add(rimLight);
+
+  avatar3D.scene = scene;
+  avatar3D.camera = camera;
+  avatar3D.renderer = renderer;
+
+  resolveGlbSourceUrl().then((srcUrl) => {
+    const loader = new GLTFLoader();
+    loader.load(
+      srcUrl,
+      (gltf) => {
+        const model = gltf.scene;
+        const box = new THREE.Box3().setFromObject(model);
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
+
+        const maxDim = Math.max(size.x, size.y, size.z) || 1;
+        const scale = 1.8 / maxDim;
+        model.scale.setScalar(scale);
+        model.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+
+        scene.add(model);
+        avatar3D.model = model;
+        collectAvatarRigParts(model);
+
+        if (gltf.animations && gltf.animations.length) {
+          avatar3D.mixer = new THREE.AnimationMixer(model);
+          const action = avatar3D.mixer.clipAction(gltf.animations[0]);
+          action.play();
+        }
+
+        if (livePhotoWrapperEl) livePhotoWrapperEl.classList.add("has-3d-model");
+        avatar3D.ready = true;
+        avatar3D.loading = false;
+      },
+      undefined,
+      () => {
+        avatar3D.loading = false;
+      }
+    );
+  });
+
+  window.addEventListener("resize", resize3DAvatar);
+
+  (function render3DLoop(now) {
+    requestAnimationFrame(render3DLoop);
+    if (!avatar3D.renderer || !avatar3D.scene || !avatar3D.camera) return;
+
+    const delta = avatar3D.clock ? avatar3D.clock.getDelta() : 0.016;
+    if (avatar3D.mixer) avatar3D.mixer.update(delta);
+
+    if (avatar3D.model) {
+      const t = (now || performance.now()) * 0.001;
+      avatar3D.model.rotation.y = Math.sin(t * 0.7) * 0.08;
+
+      const lipPulse = STATE.isSpeaking ? Math.abs(Math.sin(t * 14)) : 0;
+      for (const item of avatar3D.morphMeshes) {
+        for (const idx of item.indices) {
+          if (item.mesh.morphTargetInfluences[idx] !== undefined) {
+            item.mesh.morphTargetInfluences[idx] = lipPulse * 0.85;
+          }
+        }
+      }
+      if (!avatar3D.morphMeshes.length && STATE.isSpeaking && avatar3D.jawOrHeadNodes.length) {
+        avatar3D.jawOrHeadNodes[0].rotation.x = lipPulse * 0.09;
+      } else if (!avatar3D.morphMeshes.length && avatar3D.jawOrHeadNodes.length) {
+        avatar3D.jawOrHeadNodes[0].rotation.x = 0;
+      }
+    }
+
+    avatar3D.renderer.render(avatar3D.scene, avatar3D.camera);
+  })();
+}
+
 function setVisualMood(stateName) {
   STATE.visualState = stateName;
   if (!moodEyesEl) return;
@@ -451,9 +681,12 @@ function updateTelemetry() {
   if (netStatEl) netStatEl.textContent = `NET: ${navigator.onLine ? "ONLINE" : "OFFLINE"}`;
   if (memStatEl) memStatEl.textContent = `MEM: ${getMemories().length}`;
   if (navigator.getBattery && batStatEl) {
-    navigator.getBattery().then((b) => {
-      batStatEl.textContent = `BAT: ${Math.round(b.level * 100)}%`;
-    }).catch(() => {});
+    navigator
+      .getBattery()
+      .then((b) => {
+        batStatEl.textContent = `BAT: ${Math.round(b.level * 100)}%`;
+      })
+      .catch(() => {});
   }
 }
 setInterval(updateTelemetry, 2000);
@@ -485,6 +718,29 @@ async function handleCommand(rawText) {
   const input = (rawText || "").trim();
   if (!input) return;
   const lower = input.toLowerCase();
+
+  // Avatar-only / Focus mode commands
+  if (
+    lower === "avatar only" ||
+    lower === "sirf avatar" ||
+    lower === "focus mode" ||
+    lower === "hide ui"
+  ) {
+    setFocusAvatarOnly(true);
+    speakResponse("Avatar mode on hai.", "AVATAR FOCUS");
+    return;
+  }
+
+  if (
+    lower === "show ui" ||
+    lower === "exit focus" ||
+    lower === "normal mode" ||
+    lower === "ui dikhao"
+  ) {
+    setFocusAvatarOnly(false);
+    speakResponse("Normal interface wapas aa gaya hai.", "AVATAR FOCUS");
+    return;
+  }
 
   // Pending self-update confirmation
   if (pendingSelfUpdate) {
@@ -657,11 +913,14 @@ async function handleCommand(rawText) {
     return;
   }
 
-  // Default: AI Conversation with Ironclad Memory
+  // Default: AI Conversation with Automatic Ironclad Memory
   setVisualMood("thinking");
   try {
     const reply = await askShreeAI(input);
-    if (reply) speakResponse(reply, STATE.activeSkill);
+    if (reply) {
+      autoRememberExchange(input, reply);
+      speakResponse(reply, STATE.activeSkill);
+    }
   } catch (err) {
     setVisualMood("idle");
     speakResponse(`Error: ${err.message}`, "API SETUP");
@@ -676,10 +935,16 @@ function setMode(mode) {
   if (modeShreeBtn) modeShreeBtn.classList.toggle("active", !isOrb);
   if (orbWrapperEl) orbWrapperEl.classList.toggle("orb-hidden", !isOrb);
   if (shreeHologramEl) shreeHologramEl.classList.toggle("orb-hidden", isOrb);
+  if (!isOrb) {
+    initShree3DAvatar();
+    setTimeout(resize3DAvatar, 60);
+  }
 }
 
 if (modeOrbBtn) modeOrbBtn.addEventListener("click", () => setMode("orb"));
 if (modeShreeBtn) modeShreeBtn.addEventListener("click", () => setMode("shree"));
+if (focusAvatarBtn) focusAvatarBtn.addEventListener("click", () => setFocusAvatarOnly(true));
+if (exitFocusBtn) exitFocusBtn.addEventListener("click", () => setFocusAvatarOnly(false));
 
 if (voiceModeBtn) {
   voiceModeBtn.addEventListener("click", () => {
@@ -691,8 +956,7 @@ if (voiceModeBtn) {
 if (replyCardEl) {
   replyCardEl.addEventListener("click", () => {
     STATE.subtitlesVisible = !STATE.subtitlesVisible;
-    if (speechTextEl) speechTextEl.classList.toggle("hidden", !STATE.subtitlesVisible);
-    if (subtitlesHintEl) subtitlesHintEl.textContent = STATE.subtitlesVisible ? "SUBTITLES: ON (TAP)" : "SUBTITLES: OFF (TAP)";
+    syncSubtitlesVisibility();
   });
 }
 
@@ -732,7 +996,11 @@ if (SpeechRecognition) {
 if (micBtn) {
   micBtn.addEventListener("click", () => {
     if (recognition) {
-      try { recognition.start(); } catch (_) { recognition.stop(); }
+      try {
+        recognition.start();
+      } catch (_) {
+        recognition.stop();
+      }
     }
   });
 }
@@ -822,4 +1090,8 @@ if (bgCanvas && bgCtx) {
   })();
 }
 
+syncSubtitlesVisibility();
+if (STATE.focusMode) {
+  setFocusAvatarOnly(true);
+}
 renderSkillChips();
