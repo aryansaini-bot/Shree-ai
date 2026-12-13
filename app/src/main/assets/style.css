@@ -163,6 +163,26 @@ body {
   border-radius: 50%;
 }
 
+.avatar-ring.is-3d {
+  width: 240px;
+  height: 240px;
+  border-radius: 20px;
+  border-style: solid;
+  padding: 0;
+}
+
+.avatar-ring.is-3d img,
+.avatar-ring.is-3d .mouth-bar {
+  display: none;
+}
+
+#shree3dCanvasHost,
+#shree3dCanvasHost canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
 .mouth-bar {
   position: absolute;
   bottom: 18px;
@@ -292,12 +312,42 @@ body {
   font-size: 11px;
 }
 
+#exitFocusBtn {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 60;
+}
+
 .hidden, .orb-hidden {
   display: none !important;
 }
 
 body.focus-avatar-only .hud-topbar,
 body.focus-avatar-only .control-row,
-body.focus-avatar-only .skills-card {
+body.focus-avatar-only .glass-card,
+body.focus-avatar-only .command-bar {
   display: none !important;
+}
+
+body.focus-avatar-only .hud-container {
+  max-width: 100%;
+  width: 100vw;
+  height: 100vh;
+  padding: 0;
+}
+
+body.focus-avatar-only .core-stage {
+  width: 100%;
+  height: 100%;
+  min-height: 100vh;
+}
+
+body.focus-avatar-only #shreeHologram,
+body.focus-avatar-only .avatar-ring.is-3d {
+  width: 100vw;
+  height: 100vh;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
 }
