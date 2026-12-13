@@ -100,13 +100,36 @@
     <button id="micBtn" class="mic-btn">MIC</button>
     <button id="sendBtn" class="send-btn">SEND</button>
   </div>
-
   <script type="module">
-    import * as THREE from "three";
-    import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-    window.THREE = THREE;
-    window.GLTFLoader = GLTFLoader;
+    window.addEventListener("error", (e) => {
+      const box = document.getElementById("speechText");
+      if (box) {
+        box.classList.remove("hidden");
+        box.textContent = `ERROR: ${e.message} (line ${e.lineno})`;
+      }
+    });
+
+    window.addEventListener("unhandledrejection", (e) => {
+      const box = document.getElementById("speechText");
+      if (box) {
+        box.classList.remove("hidden");
+        box.textContent = `PROMISE ERR: ${e.reason?.message || e.reason}`;
+      }
+    });
+
+    try {
+      const THREE = await import("three");
+      const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
+      window.THREE = THREE;
+      window.GLTFLoader = GLTFLoader;
+    } catch (err) {
+      const box = document.getElementById("speechText");
+      if (box) {
+        box.classList.remove("hidden");
+        box.textContent = `THREE LOAD ERR: ${err.message}`;
+      }
+    }
+
     await import("./app.js");
   </script>
-</body>
-</html>
+
