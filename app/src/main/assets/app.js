@@ -1,4 +1,5 @@
-const SHREE_API_KEY_STORAGE = "Gemini SHREE_API_KEY_STORAGE";
+const SHREE_API_KEY_STORAGE = "SHREE_API_KEY";
+const SHREE_API_KEY_STORAGE_OLD = "Gemini SHREE_API_KEY_STORAGE";
 const SHREE_PROVIDER_STORAGE = "SHREE_API_PROVIDER";
 const SHREE_GEMINI_MODEL_STORAGE = "SHREE_GEMINI_MODEL";
 const SHREE_OPENAI_MODEL_STORAGE = "SHREE_OPENAI_MODEL";
@@ -10,7 +11,7 @@ const FOCUS_MODE_STORAGE = "SHREE_FOCUS_AVATAR_ONLY";
 const SHREE_ELEVENLABS_KEY_STORAGE = "SHREE_ELEVENLABS_API_KEY";
 const SHREE_ACTIVE_VOICE_STORAGE = "SHREE_ACTIVE_VOICE";
 const SHREE_CUSTOM_VOICES_STORAGE = "SHREE_CUSTOM_VOICES";
-const DEFAULT_ELEVENLABS_API_KEY = "sk_9eff972514c301190efc87d5c41cd69e1dbab84e80624cd8";
+// Key repo mein nahi rakhna. App mein bolo/likho: "set elevenlabs key <key>"
 
 const SHREE_BUILTIN_VOICES = {
   shree: {
@@ -203,8 +204,9 @@ if (commandInput) {
 }
 
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+const hasNativeMic = Boolean(window.ShreeAndroidBridge && typeof window.ShreeAndroidBridge.startListening === "function");
 let recognition = null;
-if (SpeechRecognition) {
+if (!hasNativeMic && SpeechRecognition) {
   recognition = new SpeechRecognition();
   recognition.lang = "hi-IN";
   recognition.onstart = () => {
@@ -222,8 +224,32 @@ if (SpeechRecognition) {
   };
 }
 
+// Android native SpeechRecognizer callbacks (MainActivity.kt se call hote hain)
+window.onShreeSpeechState = (state) => {
+  if (state === "listening") {
+    if (typeof setVisualMood === "function") setVisualMood("listening");
+    if (micBtn) micBtn.classList.add("listening");
+  } else {
+    if (STATE.visualState === "listening" && typeof setVisualMood === "function") setVisualMood("idle");
+    if (micBtn) micBtn.classList.remove("listening");
+  }
+};
+window.onShreeSpeechResult = (text) => {
+  if (!text) return;
+  if (commandInput) commandInput.value = text;
+  handleCommand(text);
+};
+window.onShreeSpeechError = (msg) => {
+  window.onShreeSpeechState("idle");
+  speakResponse(msg || "Awaaz samajh nahi aayi, dobara bolo.", "MIC");
+};
+
 if (micBtn) {
   micBtn.addEventListener("click", () => {
+    if (hasNativeMic) {
+      window.ShreeAndroidBridge.startListening();
+      return;
+    }
     if (!recognition) {
       speakResponse("Is browser mein speech recognition available nahi hai.", "MIC");
       return;
@@ -335,7 +361,7 @@ function parseVoiceCommand(rawText) {
 
 function getElevenLabsApiKey() {
   const saved = localStorage.getItem(SHREE_ELEVENLABS_KEY_STORAGE);
-  return saved && saved.trim() ? saved.trim() : DEFAULT_ELEVENLABS_API_KEY;
+  return saved && saved.trim() ? saved.trim() : "";
 }
 
 function stopCurrentAudio() {
@@ -356,7 +382,7 @@ function stopCurrentAudio() {
 
 async function speakWithElevenLabs(text, voiceObj) {
   const apiKey = getElevenLabsApiKey();
-  if (!apiKey || !voiceObj?.id) return false;
+  if (!apiKey || !voiceObj?.id) throw new Error("ElevenLabs key/voice set nahi hai");
 
   const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceObj.id)}`;
   const res = await fetch(url, {
@@ -549,7 +575,7 @@ function detectApiProvider(key) {
 }
 
 function getShreeApiKey() {
-  const key = localStorage.getItem(SHREE_API_KEY_STORAGE);
+  const key = localStorage.getItem(SHREE_API_KEY_STORAGE) || localStorage.getItem(SHREE_API_KEY_STORAGE_OLD);
   return key && key.trim() ? key.trim() : null;
 }
 
@@ -690,7 +716,7 @@ async function applyApprovedSelfUpdate() {
     return false;
   }
 
-  const apiUrl = `[https://api.github.com/repos/$](https://api.github.com/repos/$){SELF_UPDATE_CONFIG.owner}/${SELF_UPDATE_CONFIG.repo}/contents/${SELF_UPDATE_CONFIG.targetPath}`;
+  const apiUrl = `https://api.github.com/repos/${SELF_UPDATE_CONFIG.owner}/${SELF_UPDATE_CONFIG.repo}/contents/${SELF_UPDATE_CONFIG.targetPath}`;
   const metaRes = await fetch(`${apiUrl}?ref=${SELF_UPDATE_CONFIG.branch}`, {
     headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" }
   });
@@ -1337,3 +1363,10 @@ if (STATE.focusMode) {
   setFocusAvatarOnly(true);
 }
 renderSkillChips();
+
+// Android ko batao ki app.js poori tarah load ho gayi (self-update safety)
+try {
+  if (window.ShreeAndroidBridge && typeof window.ShreeAndroidBridge.markBootOk === "function") {
+    window.ShreeAndroidBridge.markBootOk();
+  }
+} catch (_) {}
