@@ -1442,6 +1442,8 @@ async function handleCommand(rawText) {
   if (!input) return;
   const lower = input.toLowerCase();
 
+  if (await shreeLocalSkills(input, lower)) return;
+
   const voiceCmd = parseVoiceCommand(input);
   if (voiceCmd) {
     const result = setActiveVoiceByName(voiceCmd.name, voiceCmd.voiceId);
@@ -1808,3 +1810,115 @@ try {
     window.ShreeAndroidBridge.markBootOk();
   }
 } catch (_) {}
+
+
+/* ---------------- OPENJARVIS-STYLE LOCAL SKILLS (phone ke andar, bina cloud) ---------------- */
+const SHREE_THEME_STORAGE = "SHREE_THEME";
+const SHREE_NOTES_STORAGE = "SHREE_NOTES_V1";
+const SHREE_REMINDERS_STORAGE = "SHREE_REMINDERS_V1";
+
+function readJsonStore(key, fallback) {
+  try {
+    const v = localStorage.getItem(key);
+    return v ? JSON.parse(v) : fallback;
+  } catch (_) {
+    return fallback;
+  }
+}
+function writeJsonStore(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (_) {}
+}
+
+function applyShreeTheme(theme) {
+  const t = theme === "day" ? "day" : "dark";
+  document.documentElement.dataset.theme = t;
+  const btn = document.getElementById("themeToggleBtn");
+  if (btn) btn.textContent = t === "day" ? "THEME: DAY" : "THEME: DARK";
+  try { localStorage.setItem(SHREE_THEME_STORAGE, t); } catch (_) {}
+}
+applyShreeTheme(document.documentElement.dataset.theme);
+{
+  const themeBtn = document.getElementById("themeToggleBtn");
+  if (themeBtn) {
+    themeBtn.addEventListener("click", () => {
+      applyShreeTheme(document.documentElement.dataset.theme === "day" ? "dark" : "day");
+    });
+  }
+}
+
+function scheduleShreeReminder(rem) {
+  const ms = rem.at - Date.now();
+  if (ms <= 0) return false;
+  setTimeout(() => {
+    speakResponse(`Yaad dilana tha: ${rem.text}`, "REMINDER");
+    writeJsonStore(SHREE_REMINDERS_STORAGE, readJsonStore(SHREE_REMINDERS_STORAGE, []).filter((x) => x.id !== rem.id));
+  }, ms);
+  return true;
+}
+writeJsonStore(
+  SHREE_REMINDERS_STORAGE,
+  readJsonStore(SHREE_REMINDERS_STORAGE, []).filter(scheduleShreeReminder)
+);
+
+async function shreeLocalSkills(input, lower) {
+  if (/\b(day|din|light|ujala)\s*mode\b/.test(lower)) {
+    applyShreeTheme("day");
+    speakResponse("Day mode on kar diya.", "THEME");
+    return true;
+  }
+  if (/\b(dark|raat|night)\s*mode\b/.test(lower)) {
+    applyShreeTheme("dark");
+    speakResponse("Dark mode on kar diya.", "THEME");
+    return true;
+  }
+
+  const t = lower.match(/(\d+)\s*(second|sec|minute|min|mint|ghante|ghanta|hour)/);
+  if (t && /yaad|remind/.test(lower)) {
+    const n = Number(t[1]);
+    const unit = t[2];
+    const ms = n * (/^(sec|second)/.test(unit) ? 1000 : /^(ghant|hour)/.test(unit) ? 3600000 : 60000);
+    const what =
+      lower
+        .replace(t[0], "")
+        .replace(/\b(mein|me|baad|ke|yaad dilao|yaad dila do|yaad dila|remind me|reminder|set|karo|kar do|mujhe)\b/g, "")
+        .replace(/\s+/g, " ")
+        .trim() || "kaam";
+    const rem = { id: Date.now(), text: what, at: Date.now() + ms };
+    writeJsonStore(SHREE_REMINDERS_STORAGE, [...readJsonStore(SHREE_REMINDERS_STORAGE, []), rem]);
+    scheduleShreeReminder(rem);
+    speakResponse(`Theek hai, ${t[0]} baad yaad dilaungi: ${what}. App khula rakhna.`, "REMINDER");
+    return true;
+  }
+
+  const noteMatch = input.match(/^note\s*(?:karo|kar|likho|:)?\s+(.+)$/i);
+  if (noteMatch) {
+    const notes = readJsonStore(SHREE_NOTES_STORAGE, []);
+    notes.push({ text: noteMatch[1].trim(), ts: Date.now() });
+    writeJsonStore(SHREE_NOTES_STORAGE, notes.slice(-100));
+    speakResponse(`Note save kar liya: ${noteMatch[1].trim()}`, "NOTES");
+    return true;
+  }
+  if (/^(mere notes|notes dikhao|notes padho|show notes)$/.test(lower)) {
+    const notes = readJsonStore(SHREE_NOTES_STORAGE, []).slice(-5);
+    speakResponse(
+      notes.length ? `Aakhri notes: ${notes.map((n) => n.text).join(". ")}` : "Abhi koi note nahi hai.",
+      "NOTES"
+    );
+    return true;
+  }
+
+  if (/^(digest|subah ka digest|morning digest|aaj ka digest)$/.test(lower)) {
+    const now = new Date();
+    const h = now.getHours();
+    const greet = h < 12 ? "Suprabhat" : h < 17 ? "Namaste" : "Shubh sandhya";
+    const date = now.toLocaleDateString("hi-IN", { weekday: "long", day: "numeric", month: "long" });
+    const time = now.toLocaleTimeString("hi-IN", { hour: "2-digit", minute: "2-digit" });
+    const rems = readJsonStore(SHREE_REMINDERS_STORAGE, []).length;
+    const notes = readJsonStore(SHREE_NOTES_STORAGE, []).length;
+    speakResponse(`${greet}! Abhi ${time} baje hain, ${date}. ${rems} reminder baaki hain aur ${notes} note saved hain.`, "DIGEST");
+    return true;
+  }
+  return false;
+}

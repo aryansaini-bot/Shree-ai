@@ -1,0 +1,27 @@
+/* Shree UI v2: violet-neon glass look + Day/Dark themes */
+:root{--v-a:#a98bff;--v-b:#3fe6ff;--v-c:#ff5fc8}
+body{background:radial-gradient(120% 80% at 50% 0%,#1a0f45 0%,#06051a 70%);transition:background .4s}
+.glass-card,.hud-topbar,.menu-panel{background:rgba(255,255,255,.07);border:1px solid rgba(169,139,255,.32);border-radius:22px;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+.hud-btn{background:rgba(255,255,255,.08);border:1px solid rgba(169,139,255,.3);color:#e9e3ff;border-radius:999px}
+.hud-btn.active,.skill-chips span.active-chip{background:linear-gradient(135deg,var(--v-a),var(--v-c));color:#fff}
+.skill-tag{color:var(--v-b)}
+.speech-text{color:#f4f0ff}
+.skill-chips span{background:rgba(169,139,255,.16);color:#e9e3ff}
+.command-bar{background:rgba(10,6,34,.82);border-top:1px solid rgba(169,139,255,.25);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+.command-bar input{background:rgba(255,255,255,.08);border:1px solid rgba(169,139,255,.3);border-radius:999px;color:#fff}
+.send-btn{background:linear-gradient(135deg,var(--v-a),var(--v-c));color:#fff;border-radius:999px}
+.mic-btn{border-radius:999px;background:linear-gradient(135deg,#7c4dff,var(--v-b))}
+.mic-btn.listening{background:#ff3d71}
+/* Day mode */
+:root[data-theme="day"] body{background:radial-gradient(120% 80% at 50% 0%,#dfe9ff 0%,#f0ebff 70%);color:#1b1540}
+:root[data-theme="day"] .glass-card,:root[data-theme="day"] .hud-topbar,:root[data-theme="day"] .menu-panel{background:rgba(255,255,255,.7);border-color:rgba(124,77,255,.28)}
+:root[data-theme="day"] .hud-btn{background:rgba(255,255,255,.75);color:#2a1f66;border-color:rgba(124,77,255,.32)}
+:root[data-theme="day"] .hud-btn.active,:root[data-theme="day"] .skill-chips span.active-chip{color:#fff}
+:root[data-theme="day"] .skill-tag{color:#6b3fe0}
+:root[data-theme="day"] .speech-text{color:#1b1540}
+:root[data-theme="day"] .skill-chips span{background:rgba(124,77,255,.12);color:#2a1f66}
+:root[data-theme="day"] .command-bar{background:rgba(240,235,255,.94);border-top-color:rgba(124,77,255,.25)}
+:root[data-theme="day"] .command-bar input{background:#fff;color:#1b1540;border-color:rgba(124,77,255,.3)}
+:root[data-theme="day"] .menu-label,:root[data-theme="day"] .menu-info,:root[data-theme="day"] .telemetry-strip{color:#5b5290}
+:root[data-theme="day"] .menu-select{background:#fff;color:#1b1540}
+:root[data-theme="day"] #hudCanvas{opacity:.3}

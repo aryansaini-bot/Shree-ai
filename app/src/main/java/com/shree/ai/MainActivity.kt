@@ -199,8 +199,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             if (hiResult == TextToSpeech.LANG_MISSING_DATA || hiResult == TextToSpeech.LANG_NOT_SUPPORTED) {
                 tts?.language = Locale.US
             }
-            tts?.setPitch(1.15f)
-            tts?.setSpeechRate(1.0f)
+            tts?.setPitch(1.0f)
+            tts?.setSpeechRate(0.95f)
             isTtsReady = true
         }
     }

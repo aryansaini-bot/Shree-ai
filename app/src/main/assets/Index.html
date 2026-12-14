@@ -6,6 +6,8 @@
   <title>Shree</title>
   <link rel="icon" type="image/png" href="shree-icon.png" />
   <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="theme-v2.css" />
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem("SHREE_THEME")==="day"?"day":"dark"}catch(e){}</script>
   <script type="importmap">
     {
       "imports": {
@@ -51,6 +53,7 @@
     <div class="menu-group">
       <div class="menu-label">DISPLAY</div>
       <button id="subtitlesToggleBtn" class="hud-btn wide">SUBTITLES: ON</button>
+      <button id="themeToggleBtn" class="hud-btn wide" style="margin-top:6px">THEME: DARK</button>
       <button id="focusAvatarBtn" class="hud-btn wide">AVATAR ONLY</button>
     </div>
 
