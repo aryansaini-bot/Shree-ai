@@ -14,41 +14,14 @@ const SHREE_CUSTOM_VOICES_STORAGE = "SHREE_CUSTOM_VOICES";
 // Key repo mein nahi rakhna. App mein bolo/likho: "set elevenlabs key <key>"
 
 const SHREE_BUILTIN_VOICES = {
-  shree: {
-    name: "shree",
-    label: "Shree (HI)",
-    id: "ZTRlrFUWS8Uos0xZjRIX",
-    lang: "hi",
-    speed: 0.92
-  },
-  desi: {
-    name: "desi",
-    label: "Desi (HI)",
-    id: "FK0rLKn1gdFjYpbmOFYc",
-    lang: "hi",
-    speed: 0.95
-  },
-  love: {
-    name: "love",
-    label: "Love (HI)",
-    id: "aNnO65TW7CZj1Y6Xu59X",
-    lang: "hi",
-    speed: 0.92
-  },
-  bestie: {
-    name: "bestie",
-    label: "Bestie (HI)",
-    id: "KXLIqYnR31PxzZ5CtmT9",
-    lang: "hi",
-    speed: 0.98
-  },
-  english: {
-    name: "english",
-    label: "English (EN)",
-    id: "ecp3DWciuUyW7BYM7II1",
-    lang: "en",
-    speed: 0.96
-  }
+  // Apni banayi hui "Shree" voice (ElevenLabs Voice Design). Free plan pe bhi API se chalti hai.
+  shree: { name: "shree", label: "Shree (HI)", id: "lpAA62TYaVBgscbEF74c", lang: "hi", speed: 0.95 },
+  // Neeche ki voices ElevenLabs library ki hain: API se sirf paid plan pe chalti hain
+  pihu: { name: "pihu", label: "Pihu (HI) - paid plan", id: "ZTRlrFUWS8Uos0xZjRIX", lang: "hi", speed: 0.92 },
+  desi: { name: "desi", label: "Kanika (HI) - paid plan", id: "FK0rLKn1gdFjYpbmOFYc", lang: "hi", speed: 0.95 },
+  love: { name: "love", label: "Tara (HI) - paid plan", id: "aNnO65TW7CZj1Y6Xu59X", lang: "hi", speed: 0.92 },
+  bestie: { name: "bestie", label: "Roopa (HI) - paid plan", id: "KXLIqYnR31PxzZ5CtmT9", lang: "hi", speed: 0.98 },
+  english: { name: "english", label: "English (EN)", id: "ecp3DWciuUyW7BYM7II1", lang: "en", speed: 0.96 }
 };
 
 // App ke andar rakhi halki GLB (80k triangles, ~4 MB). Asli 88 MB wali file GitHub release mein hai, app use nahi karti.
@@ -392,34 +365,108 @@ function stopCurrentAudio() {
   }
 }
 
+const ELEVEN_MODELS = ["eleven_v4", "eleven_multilingual_v2", "eleven_flash_v2_5"];
+const SHREE_TTS_MODEL_STORAGE = "SHREE_TTS_MODEL";
+
+class ElevenLabsError extends Error {
+  constructor(status, code, message, short) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.short = short;
+  }
+}
+
+function describeElevenLabsError(status, code, msg) {
+  const lowCode = String(code || "").toLowerCase();
+  const lowMsg = String(msg || "").toLowerCase();
+  if (lowCode.includes("quota") || lowMsg.includes("quota")) {
+    return "Is mahine ke ElevenLabs credits khatam ho gaye hain.";
+  }
+  if (status === 401 && (lowCode.includes("permission") || lowMsg.includes("permission"))) {
+    return "Is key mein Text to Speech ki permission nahi hai. ElevenLabs mein nayi key banao jisme saari permissions on hon.";
+  }
+  if (status === 401) return "ElevenLabs key galat hai. Nayi key paste karein.";
+  if (status === 402) {
+    return "Free plan pe ye voice API se nahi chalti, kyunki ye ElevenLabs library ki voice hai. Apni Shree voice chuno ya plan upgrade karo.";
+  }
+  if (status === 404) return "Ye voice tere ElevenLabs account mein nahi mili.";
+  if (status === 429) return "ElevenLabs par abhi bahut requests hain, thodi der baad try karo.";
+  if (status === 400 || status === 422) return `ElevenLabs ne request nahi mani: ${msg || status}`;
+  return `ElevenLabs error ${status}${msg ? ": " + msg : ""}`;
+}
+
+async function elevenLabsRequest(text, voiceObj, modelId, apiKey) {
+  const body = { text, model_id: modelId };
+  if (modelId === "eleven_flash_v2_5") body.language_code = voiceObj.lang || "hi";
+
+  let res;
+  try {
+    res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceObj.id)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "xi-api-key": apiKey },
+      body: JSON.stringify(body)
+    });
+  } catch (_) {
+    throw new ElevenLabsError(0, "network", "ElevenLabs tak request nahi pahunchi. Internet check karo.", "NETWORK");
+  }
+  if (res.ok) return res.blob();
+
+  let detail = {};
+  try {
+    const j = await res.json();
+    detail = j.detail || j;
+  } catch (_) {}
+  const code = typeof detail === "object" ? detail.status || detail.code || "" : "";
+  const msg = typeof detail === "object" ? detail.message || "" : String(detail || "");
+  throw new ElevenLabsError(
+    res.status,
+    code,
+    describeElevenLabsError(res.status, code, msg),
+    `${res.status}${code ? " " + String(code).toUpperCase() : ""}`
+  );
+}
+
 async function speakWithElevenLabs(text, voiceObj) {
   const apiKey = getElevenLabsApiKey();
-  if (!apiKey || !voiceObj?.id) throw new Error("ElevenLabs key/voice set nahi hai");
+  if (!apiKey) throw new ElevenLabsError(0, "no_key", "ElevenLabs key set nahi hai. Key paste karein.", "NO KEY");
+  if (!voiceObj?.id) throw new ElevenLabsError(0, "no_voice", "Voice set nahi hai.", "NO VOICE");
 
-  const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceObj.id)}`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "xi-api-key": apiKey
-    },
-    body: JSON.stringify({
-      text,
-      model_id: "eleven_v4",
-      language_code: voiceObj.lang || "hi"
-    })
-  });
+  const ownShree = SHREE_BUILTIN_VOICES.shree;
+  const voicesToTry = voiceObj.id === ownShree.id ? [voiceObj] : [voiceObj, ownShree];
+  const savedModel = localStorage.getItem(SHREE_TTS_MODEL_STORAGE);
+  const models = [savedModel, ...ELEVEN_MODELS].filter((m, i, arr) => m && arr.indexOf(m) === i);
 
-  if (!res.ok) {
-    throw new Error(`ElevenLabs HTTP ${res.status}`);
+  let blob = null;
+  let usedVoice = voiceObj;
+  let lastErr = null;
+  for (const voice of voicesToTry) {
+    for (const model of models) {
+      try {
+        blob = await elevenLabsRequest(text, voice, model, apiKey);
+        localStorage.setItem(SHREE_TTS_MODEL_STORAGE, model);
+        usedVoice = voice;
+        break;
+      } catch (e) {
+        lastErr = e;
+        if (e.status === 400 || e.status === 422) continue; // model ki dikkat, agla model try karo
+        break;
+      }
+    }
+    if (blob) break;
+    // Chuni hui voice paid/nahi mili to apni Shree voice se bolo, baaki errors pe ruk jao
+    if (!lastErr || (lastErr.status !== 402 && lastErr.status !== 404)) break;
+  }
+  if (!blob) throw lastErr;
+
+  if (usedVoice !== voiceObj) {
+    setAvatarStatus("VOICE: CHUNI HUI VOICE FREE PLAN PE NAHI CHALTI, SHREE VOICE USE HUI");
   }
 
-  const blob = await res.blob();
   stopCurrentAudio();
-
   const audioUrl = URL.createObjectURL(blob);
   const audio = new Audio(audioUrl);
-  audio.playbackRate = voiceObj.speed || 0.94;
+  audio.playbackRate = usedVoice.speed || 0.94;
 
   STATE.activeAudio = audio;
   STATE.activeAudioUrl = audioUrl;
@@ -1141,7 +1188,11 @@ function speakResponse(text, skillLabel = null) {
   if (!STATE.voiceEnabled) return;
 
   const activeVoice = getActiveVoice();
-  speakWithElevenLabs(finalText, activeVoice).catch(() => {
+  speakWithElevenLabs(finalText, activeVoice).catch((err) => {
+    STATE.lastVoiceError = err;
+    if (err && err.code !== "no_key") {
+      setAvatarStatus(`VOICE ERROR: ${err.short || String(err.message || err).slice(0, 40)}`);
+    }
     setLipSyncActive(true, estDuration);
     if (window.ShreeAndroidBridge && typeof window.ShreeAndroidBridge.speak === "function") {
       window.ShreeAndroidBridge.speak(finalText);
@@ -1229,6 +1280,17 @@ async function handleCommand(rawText) {
   if (voiceCmd) {
     const result = setActiveVoiceByName(voiceCmd.name, voiceCmd.voiceId);
     speakResponse(result.message, "VOICE PACK");
+    return;
+  }
+
+  if (lower === "voice test" || lower === "awaaz test" || lower === "voice check") {
+    try {
+      await speakWithElevenLabs("Namaste, main Shree hoon. Meri awaaz ab ElevenLabs se aa rahi hai.", getActiveVoice());
+      setAvatarStatus("VOICE TEST OK");
+      if (speechTextEl) speechTextEl.textContent = '"ElevenLabs voice theek chal rahi hai."';
+    } catch (err) {
+      speakResponse(`Voice test fail hua. ${err.message}`, "VOICE TEST");
+    }
     return;
   }
 
@@ -1555,6 +1617,13 @@ if (menuBtnEl && menuPanelEl) {
     if (menuPanelEl.contains(e.target) || menuBtnEl.contains(e.target)) return;
     setMenuOpen(false);
   });
+  const voiceTestBtn = document.getElementById("voiceTestBtn");
+  if (voiceTestBtn) {
+    voiceTestBtn.addEventListener("click", () => {
+      setMenuOpen(false);
+      handleCommand("voice test");
+    });
+  }
   [modeOrbBtn, modeShreeBtn, focusAvatarBtn].forEach((btn) => {
     if (btn) btn.addEventListener("click", () => setMenuOpen(false));
   });
