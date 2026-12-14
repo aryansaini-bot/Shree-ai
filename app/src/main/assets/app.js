@@ -24,6 +24,35 @@ const SHREE_BUILTIN_VOICES = {
   english: { name: "english", label: "English (EN)", id: "ecp3DWciuUyW7BYM7II1", lang: "en", speed: 0.96 }
 };
 
+// Gemini ki female voices (Gemini API key se free tier mein chalti hain, Hindi bolti hain)
+const GEMINI_FEMALE_VOICES = [
+  ["zephyr", "Zephyr", "Bright"],
+  ["kore", "Kore", "Firm"],
+  ["leda", "Leda", "Youthful"],
+  ["aoede", "Aoede", "Breezy"],
+  ["autonoe", "Autonoe", "Bright"],
+  ["callirrhoe", "Callirrhoe", "Easy-going"],
+  ["despina", "Despina", "Smooth"],
+  ["erinome", "Erinome", "Clear"],
+  ["laomedeia", "Laomedeia", "Upbeat"],
+  ["pulcherrima", "Pulcherrima", "Forward"],
+  ["sulafat", "Sulafat", "Warm"],
+  ["vindemiatrix", "Vindemiatrix", "Gentle"],
+  ["achernar", "Achernar", "Soft"],
+  ["gacrux", "Gacrux", "Mature"]
+];
+GEMINI_FEMALE_VOICES.forEach(([key, apiName, tone]) => {
+  SHREE_BUILTIN_VOICES[key] = {
+    name: key,
+    label: `${apiName} - ${tone} (Gemini)`,
+    id: apiName,
+    provider: "gemini",
+    geminiVoice: apiName,
+    lang: "hi",
+    speed: 0.97
+  };
+});
+
 // App ke andar rakhi halki GLB (80k triangles, ~4 MB). Asli 88 MB wali file GitHub release mein hai, app use nahi karti.
 const SHREE_GLB_URL = "./shree.glb";
 // Is model ke chehre ke coordinates (model ke apne units mein). Model badlo to ye bhi badlo.
@@ -283,6 +312,11 @@ function syncHiddenVoiceSelect(showMenu = true) {
   languageVoiceSelectEl.innerHTML = "";
   languageVoiceSelectEl.hidden = !showMenu;
 
+  const groupEleven = document.createElement("optgroup");
+  groupEleven.label = "ElevenLabs";
+  const groupGemini = document.createElement("optgroup");
+  groupGemini.label = "Gemini (free, female)";
+
   Object.entries(all).forEach(([key, voice]) => {
     const opt = document.createElement("option");
     opt.value = key;
@@ -291,8 +325,10 @@ function syncHiddenVoiceSelect(showMenu = true) {
     opt.dataset.lang = voice.lang || "hi";
     opt.dataset.speed = String(voice.speed || 0.94);
     opt.selected = key === active.name;
-    languageVoiceSelectEl.appendChild(opt);
+    (voice.provider === "gemini" ? groupGemini : groupEleven).appendChild(opt);
   });
+  languageVoiceSelectEl.appendChild(groupEleven);
+  languageVoiceSelectEl.appendChild(groupGemini);
 }
 
 function setActiveVoiceByName(name, voiceId = null, lang = "hi") {
@@ -463,10 +499,14 @@ async function speakWithElevenLabs(text, voiceObj) {
     setAvatarStatus("VOICE: CHUNI HUI VOICE FREE PLAN PE NAHI CHALTI, SHREE VOICE USE HUI");
   }
 
+  return playAudioBlob(blob, usedVoice.speed || 0.94);
+}
+
+async function playAudioBlob(blob, speed) {
   stopCurrentAudio();
   const audioUrl = URL.createObjectURL(blob);
   const audio = new Audio(audioUrl);
-  audio.playbackRate = usedVoice.speed || 0.94;
+  audio.playbackRate = speed || 0.94;
 
   STATE.activeAudio = audio;
   STATE.activeAudioUrl = audioUrl;
@@ -487,6 +527,132 @@ async function speakWithElevenLabs(text, voiceObj) {
   await attachLipAnalyser(audio); // awaaz ki loudness se lips sync
   await audio.play();
   return true;
+}
+
+/* ---- Gemini TTS (free tier) ---- */
+const GEMINI_TTS_MODELS = ["gemini-2.5-flash-preview-tts", "gemini-3.1-flash-tts-preview", "gemini-2.5-flash-lite-preview-tts"];
+const SHREE_GEMINI_TTS_MODEL_STORAGE = "SHREE_GEMINI_TTS_MODEL";
+
+class GeminiTtsError extends Error {
+  constructor(status, code, message, short) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.short = short;
+  }
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+// Gemini raw PCM (16-bit, mono) deta hai; browser ke liye WAV header lagana padta hai
+function pcm16ToWavBlob(pcm, sampleRate = 24000) {
+  const header = new ArrayBuffer(44);
+  const v = new DataView(header);
+  const put = (offset, str) => {
+    for (let i = 0; i < str.length; i++) v.setUint8(offset + i, str.charCodeAt(i));
+  };
+  put(0, "RIFF");
+  v.setUint32(4, 36 + pcm.length, true);
+  put(8, "WAVE");
+  put(12, "fmt ");
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, sampleRate, true);
+  v.setUint32(28, sampleRate * 2, true);
+  v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true);
+  put(36, "data");
+  v.setUint32(40, pcm.length, true);
+  return new Blob([header, pcm], { type: "audio/wav" });
+}
+
+function describeGeminiTtsError(status, code, msg) {
+  const lowMsg = String(msg || "").toLowerCase();
+  if (lowMsg.includes("api key not valid") || lowMsg.includes("api_key_invalid")) {
+    return "Gemini key galat hai. Nayi Gemini key paste karein.";
+  }
+  if (status === 401 || status === 403) return "Gemini key galat hai ya usme ye permission nahi hai.";
+  if (status === 429) {
+    return "Gemini ki free limit abhi khatam hai (roz lagbhag 50 awaazein, aur 2 per minute). Thodi der baad try karo. Tab tak phone ki awaaz chalegi.";
+  }
+  if (status === 404) return "Gemini ka ye voice model abhi available nahi hai.";
+  return `Gemini voice error ${status}${msg ? ": " + msg : ""}`;
+}
+
+async function geminiTtsRequest(text, voiceName, model, apiKey) {
+  let res;
+  try {
+    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify({
+        contents: [
+          { parts: [{ text: `Say in natural, clear spoken Hindi with a warm, friendly young female tone, at a calm pace: ${text}` }] }
+        ],
+        generationConfig: {
+          responseModalities: ["AUDIO"],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } }
+        }
+      })
+    });
+  } catch (_) {
+    throw new GeminiTtsError(0, "network", "Gemini tak request nahi pahunchi. Internet check karo.", "NETWORK");
+  }
+
+  if (!res.ok) {
+    let err = {};
+    try {
+      err = (await res.json()).error || {};
+    } catch (_) {}
+    const code = err.status || "";
+    throw new GeminiTtsError(
+      res.status,
+      code,
+      describeGeminiTtsError(res.status, code, err.message),
+      `${res.status}${code ? " " + String(code).toUpperCase() : ""}`
+    );
+  }
+
+  const data = await res.json();
+  const part = (data?.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData && p.inlineData.data);
+  if (!part) throw new GeminiTtsError(200, "no_audio", "Gemini ne awaaz nahi di. Dobara try karo.", "NO AUDIO");
+  const rate = Number((part.inlineData.mimeType || "").match(/rate=(\d+)/)?.[1]) || 24000;
+  return pcm16ToWavBlob(base64ToBytes(part.inlineData.data), rate);
+}
+
+async function speakWithGemini(text, voiceObj) {
+  const apiKey = getShreeApiKey();
+  if (!apiKey || classifyApiKey(apiKey) !== "gemini") {
+    throw new GeminiTtsError(0, "no_gemini_key", "Gemini voices ke liye Gemini API key chahiye. Gemini key paste karein.", "NO GEMINI KEY");
+  }
+  const savedModel = localStorage.getItem(SHREE_GEMINI_TTS_MODEL_STORAGE);
+  const models = [savedModel, ...GEMINI_TTS_MODELS].filter((m, i, arr) => m && arr.indexOf(m) === i);
+
+  let blob = null;
+  let lastErr = null;
+  for (const model of models) {
+    try {
+      blob = await geminiTtsRequest(text, voiceObj.geminiVoice || voiceObj.id, model, apiKey);
+      localStorage.setItem(SHREE_GEMINI_TTS_MODEL_STORAGE, model);
+      break;
+    } catch (e) {
+      lastErr = e;
+      if (e.status === 404) continue; // model nahi mila, agla try karo
+      break;
+    }
+  }
+  if (!blob) throw lastErr;
+  return playAudioBlob(blob, voiceObj.speed || 0.97);
+}
+
+function speakWithVoice(text, voice) {
+  return voice && voice.provider === "gemini" ? speakWithGemini(text, voice) : speakWithElevenLabs(text, voice);
 }
 
 if (languageVoiceSelectEl) {
@@ -1188,7 +1354,7 @@ function speakResponse(text, skillLabel = null) {
   if (!STATE.voiceEnabled) return;
 
   const activeVoice = getActiveVoice();
-  speakWithElevenLabs(finalText, activeVoice).catch((err) => {
+  speakWithVoice(finalText, activeVoice).catch((err) => {
     STATE.lastVoiceError = err;
     if (err && err.code !== "no_key") {
       setAvatarStatus(`VOICE ERROR: ${err.short || String(err.message || err).slice(0, 40)}`);
@@ -1285,9 +1451,11 @@ async function handleCommand(rawText) {
 
   if (lower === "voice test" || lower === "awaaz test" || lower === "voice check") {
     try {
-      await speakWithElevenLabs("Namaste, main Shree hoon. Meri awaaz ab ElevenLabs se aa rahi hai.", getActiveVoice());
+      const testVoice = getActiveVoice();
+      const provider = testVoice.provider === "gemini" ? "Gemini" : "ElevenLabs";
+      await speakWithVoice(`Namaste, main Shree hoon. Meri awaaz ab ${provider} se aa rahi hai.`, testVoice);
       setAvatarStatus("VOICE TEST OK");
-      if (speechTextEl) speechTextEl.textContent = '"ElevenLabs voice theek chal rahi hai."';
+      if (speechTextEl) speechTextEl.textContent = `"${provider} voice theek chal rahi hai."`;
     } catch (err) {
       speakResponse(`Voice test fail hua. ${err.message}`, "VOICE TEST");
     }
