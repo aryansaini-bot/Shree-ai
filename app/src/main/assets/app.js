@@ -8,51 +8,6 @@ const SHREE_SKILLS_STORAGE = "SHREE_INGESTED_SKILLS_V1";
 const SHREE_TRACKER_STORAGE = "SHREE_SMART_TRACKER_V1";
 const FOCUS_MODE_STORAGE = "SHREE_FOCUS_AVATAR_ONLY";
 
-const SHREE_ELEVENLABS_KEY_STORAGE = "SHREE_ELEVENLABS_API_KEY";
-const SHREE_ACTIVE_VOICE_STORAGE = "SHREE_ACTIVE_VOICE";
-const SHREE_CUSTOM_VOICES_STORAGE = "SHREE_CUSTOM_VOICES";
-// Key repo mein nahi rakhna. App mein bolo/likho: "set elevenlabs key <key>"
-
-const SHREE_BUILTIN_VOICES = {
-  // Apni banayi hui "Shree" voice (ElevenLabs Voice Design). Free plan pe bhi API se chalti hai.
-  shree: { name: "shree", label: "Shree (HI)", id: "lpAA62TYaVBgscbEF74c", lang: "hi", speed: 0.95 },
-  // Neeche ki voices ElevenLabs library ki hain: API se sirf paid plan pe chalti hain
-  pihu: { name: "pihu", label: "Pihu (HI) - paid plan", id: "ZTRlrFUWS8Uos0xZjRIX", lang: "hi", speed: 0.92 },
-  desi: { name: "desi", label: "Kanika (HI) - paid plan", id: "FK0rLKn1gdFjYpbmOFYc", lang: "hi", speed: 0.95 },
-  love: { name: "love", label: "Tara (HI) - paid plan", id: "aNnO65TW7CZj1Y6Xu59X", lang: "hi", speed: 0.92 },
-  bestie: { name: "bestie", label: "Roopa (HI) - paid plan", id: "KXLIqYnR31PxzZ5CtmT9", lang: "hi", speed: 0.98 },
-  english: { name: "english", label: "English (EN)", id: "ecp3DWciuUyW7BYM7II1", lang: "en", speed: 0.96 }
-};
-
-// Gemini ki female voices (Gemini API key se free tier mein chalti hain, Hindi bolti hain)
-const GEMINI_FEMALE_VOICES = [
-  ["zephyr", "Zephyr", "Bright"],
-  ["kore", "Kore", "Firm"],
-  ["leda", "Leda", "Youthful"],
-  ["aoede", "Aoede", "Breezy"],
-  ["autonoe", "Autonoe", "Bright"],
-  ["callirrhoe", "Callirrhoe", "Easy-going"],
-  ["despina", "Despina", "Smooth"],
-  ["erinome", "Erinome", "Clear"],
-  ["laomedeia", "Laomedeia", "Upbeat"],
-  ["pulcherrima", "Pulcherrima", "Forward"],
-  ["sulafat", "Sulafat", "Warm"],
-  ["vindemiatrix", "Vindemiatrix", "Gentle"],
-  ["achernar", "Achernar", "Soft"],
-  ["gacrux", "Gacrux", "Mature"]
-];
-GEMINI_FEMALE_VOICES.forEach(([key, apiName, tone]) => {
-  SHREE_BUILTIN_VOICES[key] = {
-    name: key,
-    label: `${apiName} - ${tone} (Gemini)`,
-    id: apiName,
-    provider: "gemini",
-    geminiVoice: apiName,
-    lang: "hi",
-    speed: 0.97
-  };
-});
-
 // App ke andar rakhi halki GLB (80k triangles, ~4 MB). Asli 88 MB wali file GitHub release mein hai, app use nahi karti.
 const SHREE_GLB_URL = "./shree.glb";
 // Is model ke chehre ke coordinates (model ke apne units mein). Model badlo to ye bhi badlo.
@@ -128,7 +83,6 @@ const mediaFrameEl = document.getElementById("mediaFrame");
 const mediaTitleEl = document.getElementById("mediaTitle");
 const closeMediaBtn = document.getElementById("closeMediaBtn");
 const skillChipsContainerEl = document.getElementById("skillChipsContainer");
-const languageVoiceSelectEl = document.getElementById("languageVoiceSelect");
 
 function setAvatarStatus(label) {
   STATE.activeSkill = (label || "READY // SHREE").toUpperCase();
@@ -285,384 +239,45 @@ if (closeMediaBtn) {
   });
 }
 
-/* ---------------- 0. ELEVENLABS VOICE PACK & SWITCHER ---------------- */
-function getCustomVoices() {
-  try {
-    return JSON.parse(localStorage.getItem(SHREE_CUSTOM_VOICES_STORAGE) || "{}");
-  } catch (_) {
-    return {};
-  }
-}
-
-function getAllVoices() {
-  return { ...SHREE_BUILTIN_VOICES, ...getCustomVoices() };
-}
-
-function getActiveVoice() {
-  const all = getAllVoices();
-  const savedKey = (localStorage.getItem(SHREE_ACTIVE_VOICE_STORAGE) || "shree").toLowerCase();
-  return all[savedKey] || SHREE_BUILTIN_VOICES.shree;
-}
-
-function syncHiddenVoiceSelect(showMenu = true) {
-  if (!languageVoiceSelectEl) return;
-  const all = getAllVoices();
-  const active = getActiveVoice();
-
-  languageVoiceSelectEl.innerHTML = "";
-  languageVoiceSelectEl.hidden = !showMenu;
-
-  const groupEleven = document.createElement("optgroup");
-  groupEleven.label = "ElevenLabs";
-  const groupGemini = document.createElement("optgroup");
-  groupGemini.label = "Gemini (free, female)";
-
-  Object.entries(all).forEach(([key, voice]) => {
-    const opt = document.createElement("option");
-    opt.value = key;
-    opt.textContent = voice.label || `${key} (${(voice.lang || "hi").toUpperCase()})`;
-    opt.dataset.voiceId = voice.id;
-    opt.dataset.lang = voice.lang || "hi";
-    opt.dataset.speed = String(voice.speed || 0.94);
-    opt.selected = key === active.name;
-    (voice.provider === "gemini" ? groupGemini : groupEleven).appendChild(opt);
-  });
-  languageVoiceSelectEl.appendChild(groupEleven);
-  languageVoiceSelectEl.appendChild(groupGemini);
-}
-
-function setActiveVoiceByName(name, voiceId = null, lang = "hi") {
-  const cleanName = (name || "").toLowerCase().trim();
-  if (!cleanName) return { ok: false, message: "Voice ka naam bataiye." };
-
-  const all = getAllVoices();
-  const cleanId = voiceId ? voiceId.trim() : null;
-
-  if (cleanId) {
-    const custom = getCustomVoices();
-    const existing = all[cleanName] || {};
-    custom[cleanName] = {
-      name: cleanName,
-      label: existing.label || `${cleanName.charAt(0).toUpperCase() + cleanName.slice(1)} (${lang.toUpperCase()})`,
-      id: cleanId,
-      lang: existing.lang || lang,
-      speed: existing.speed || 0.94
-    };
-    localStorage.setItem(SHREE_CUSTOM_VOICES_STORAGE, JSON.stringify(custom));
-  }
-
-  const updated = getAllVoices();
-  if (!updated[cleanName]) {
-    return {
-      ok: false,
-      message: `"${cleanName}" voice nahi mili. ID ke saath bolein: shree change your voice to ${cleanName} id <voice_id>.`
-    };
-  }
-
-  localStorage.setItem(SHREE_ACTIVE_VOICE_STORAGE, cleanName);
-  syncHiddenVoiceSelect(true);
-  return {
-    ok: true,
-    voice: updated[cleanName],
-    message: `Voice ${cleanName} par set kar di hai.`
-  };
-}
-
-function parseVoiceCommand(rawText) {
-  const text = (rawText || "").trim();
-  const match = text.match(
-    /shree\s+change\s+(?:your\s+)?voice\s+to\s+([a-z0-9_-]+)(?:\s+(?:id\s+)?([a-zA-Z0-9]{15,}))?/i
-  );
-  if (!match) return null;
-  return {
-    name: match[1].toLowerCase().trim(),
-    voiceId: match[2] ? match[2].trim() : null
-  };
-}
-
-function getElevenLabsApiKey() {
-  const saved = localStorage.getItem(SHREE_ELEVENLABS_KEY_STORAGE);
-  return saved && saved.trim() ? saved.trim() : "";
+/* ---------------- 0. PHONE VOICE (free, offline, bina key) ---------------- */
+function cleanSpeechText(text) {
+  return (text || "")
+    .replace(/\p{Extended_Pictographic}|\uFE0F/gu, "")
+    .replace(/\s*=\s*/g, " barabar ")
+    .replace(/\*/g, " guna ")
+    .replace(/\+/g, " plus ")
+    .replace(/[()"]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function stopCurrentAudio() {
-  if (STATE.activeAudio) {
-    try {
-      STATE.activeAudio.pause();
-      STATE.activeAudio.currentTime = 0;
-    } catch (_) {}
-    STATE.activeAudio = null;
-  }
-  if (STATE.activeAudioUrl) {
-    try {
-      URL.revokeObjectURL(STATE.activeAudioUrl);
-    } catch (_) {}
-    STATE.activeAudioUrl = null;
-  }
-}
-
-const ELEVEN_MODELS = ["eleven_v4", "eleven_multilingual_v2", "eleven_flash_v2_5"];
-const SHREE_TTS_MODEL_STORAGE = "SHREE_TTS_MODEL";
-
-class ElevenLabsError extends Error {
-  constructor(status, code, message, short) {
-    super(message);
-    this.status = status;
-    this.code = code;
-    this.short = short;
-  }
-}
-
-function describeElevenLabsError(status, code, msg) {
-  const lowCode = String(code || "").toLowerCase();
-  const lowMsg = String(msg || "").toLowerCase();
-  if (lowCode.includes("quota") || lowMsg.includes("quota")) {
-    return "Is mahine ke ElevenLabs credits khatam ho gaye hain.";
-  }
-  if (status === 401 && (lowCode.includes("permission") || lowMsg.includes("permission"))) {
-    return "Is key mein Text to Speech ki permission nahi hai. ElevenLabs mein nayi key banao jisme saari permissions on hon.";
-  }
-  if (status === 401) return "ElevenLabs key galat hai. Nayi key paste karein.";
-  if (status === 402) {
-    return "Free plan pe ye voice API se nahi chalti, kyunki ye ElevenLabs library ki voice hai. Apni Shree voice chuno ya plan upgrade karo.";
-  }
-  if (status === 404) return "Ye voice tere ElevenLabs account mein nahi mili.";
-  if (status === 429) return "ElevenLabs par abhi bahut requests hain, thodi der baad try karo.";
-  if (status === 400 || status === 422) return `ElevenLabs ne request nahi mani: ${msg || status}`;
-  return `ElevenLabs error ${status}${msg ? ": " + msg : ""}`;
-}
-
-async function elevenLabsRequest(text, voiceObj, modelId, apiKey) {
-  const body = { text, model_id: modelId };
-  if (modelId === "eleven_flash_v2_5") body.language_code = voiceObj.lang || "hi";
-
-  let res;
   try {
-    res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceObj.id)}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "xi-api-key": apiKey },
-      body: JSON.stringify(body)
-    });
-  } catch (_) {
-    throw new ElevenLabsError(0, "network", "ElevenLabs tak request nahi pahunchi. Internet check karo.", "NETWORK");
-  }
-  if (res.ok) return res.blob();
-
-  let detail = {};
-  try {
-    const j = await res.json();
-    detail = j.detail || j;
+    if (window.ShreeAndroidBridge && typeof window.ShreeAndroidBridge.stopSpeaking === "function") {
+      window.ShreeAndroidBridge.stopSpeaking();
+    }
   } catch (_) {}
-  const code = typeof detail === "object" ? detail.status || detail.code || "" : "";
-  const msg = typeof detail === "object" ? detail.message || "" : String(detail || "");
-  throw new ElevenLabsError(
-    res.status,
-    code,
-    describeElevenLabsError(res.status, code, msg),
-    `${res.status}${code ? " " + String(code).toUpperCase() : ""}`
-  );
-}
-
-async function speakWithElevenLabs(text, voiceObj) {
-  const apiKey = getElevenLabsApiKey();
-  if (!apiKey) throw new ElevenLabsError(0, "no_key", "ElevenLabs key set nahi hai. Key paste karein.", "NO KEY");
-  if (!voiceObj?.id) throw new ElevenLabsError(0, "no_voice", "Voice set nahi hai.", "NO VOICE");
-
-  const ownShree = SHREE_BUILTIN_VOICES.shree;
-  const voicesToTry = voiceObj.id === ownShree.id ? [voiceObj] : [voiceObj, ownShree];
-  const savedModel = localStorage.getItem(SHREE_TTS_MODEL_STORAGE);
-  const models = [savedModel, ...ELEVEN_MODELS].filter((m, i, arr) => m && arr.indexOf(m) === i);
-
-  let blob = null;
-  let usedVoice = voiceObj;
-  let lastErr = null;
-  for (const voice of voicesToTry) {
-    for (const model of models) {
-      try {
-        blob = await elevenLabsRequest(text, voice, model, apiKey);
-        localStorage.setItem(SHREE_TTS_MODEL_STORAGE, model);
-        usedVoice = voice;
-        break;
-      } catch (e) {
-        lastErr = e;
-        if (e.status === 400 || e.status === 422) continue; // model ki dikkat, agla model try karo
-        break;
-      }
-    }
-    if (blob) break;
-    // Chuni hui voice paid/nahi mili to apni Shree voice se bolo, baaki errors pe ruk jao
-    if (!lastErr || (lastErr.status !== 402 && lastErr.status !== 404)) break;
-  }
-  if (!blob) throw lastErr;
-
-  if (usedVoice !== voiceObj) {
-    setAvatarStatus("VOICE: CHUNI HUI VOICE FREE PLAN PE NAHI CHALTI, SHREE VOICE USE HUI");
-  }
-
-  return playAudioBlob(blob, usedVoice.speed || 0.94);
-}
-
-async function playAudioBlob(blob, speed) {
-  stopCurrentAudio();
-  const audioUrl = URL.createObjectURL(blob);
-  const audio = new Audio(audioUrl);
-  audio.playbackRate = speed || 0.94;
-
-  STATE.activeAudio = audio;
-  STATE.activeAudioUrl = audioUrl;
-
-  audio.onplay = () => setLipSyncActive(true, 0);
-  audio.onended = () => {
-    setLipSyncActive(false, 0);
-    detachLipAnalyser();
-    stopCurrentAudio();
-  };
-  audio.onerror = () => {
-    setLipSyncActive(false, 0);
-    detachLipAnalyser();
-    stopCurrentAudio();
-  };
-
-  setLipSyncActive(true, 6000);
-  await attachLipAnalyser(audio); // awaaz ki loudness se lips sync
-  await audio.play();
-  return true;
-}
-
-/* ---- Gemini TTS (free tier) ---- */
-const GEMINI_TTS_MODELS = ["gemini-2.5-flash-preview-tts", "gemini-3.1-flash-tts-preview", "gemini-2.5-flash-lite-preview-tts"];
-const SHREE_GEMINI_TTS_MODEL_STORAGE = "SHREE_GEMINI_TTS_MODEL";
-
-class GeminiTtsError extends Error {
-  constructor(status, code, message, short) {
-    super(message);
-    this.status = status;
-    this.code = code;
-    this.short = short;
-  }
-}
-
-function base64ToBytes(b64) {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-// Gemini raw PCM (16-bit, mono) deta hai; browser ke liye WAV header lagana padta hai
-function pcm16ToWavBlob(pcm, sampleRate = 24000) {
-  const header = new ArrayBuffer(44);
-  const v = new DataView(header);
-  const put = (offset, str) => {
-    for (let i = 0; i < str.length; i++) v.setUint8(offset + i, str.charCodeAt(i));
-  };
-  put(0, "RIFF");
-  v.setUint32(4, 36 + pcm.length, true);
-  put(8, "WAVE");
-  put(12, "fmt ");
-  v.setUint32(16, 16, true);
-  v.setUint16(20, 1, true);
-  v.setUint16(22, 1, true);
-  v.setUint32(24, sampleRate, true);
-  v.setUint32(28, sampleRate * 2, true);
-  v.setUint16(32, 2, true);
-  v.setUint16(34, 16, true);
-  put(36, "data");
-  v.setUint32(40, pcm.length, true);
-  return new Blob([header, pcm], { type: "audio/wav" });
-}
-
-function describeGeminiTtsError(status, code, msg) {
-  const lowMsg = String(msg || "").toLowerCase();
-  if (lowMsg.includes("api key not valid") || lowMsg.includes("api_key_invalid")) {
-    return "Gemini key galat hai. Nayi Gemini key paste karein.";
-  }
-  if (status === 401 || status === 403) return "Gemini key galat hai ya usme ye permission nahi hai.";
-  if (status === 429) {
-    return "Gemini ki free limit abhi khatam hai (roz lagbhag 50 awaazein, aur 2 per minute). Thodi der baad try karo. Tab tak phone ki awaaz chalegi.";
-  }
-  if (status === 404) return "Gemini ka ye voice model abhi available nahi hai.";
-  return `Gemini voice error ${status}${msg ? ": " + msg : ""}`;
-}
-
-async function geminiTtsRequest(text, voiceName, model, apiKey) {
-  let res;
   try {
-    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-      body: JSON.stringify({
-        contents: [
-          { parts: [{ text: `Say in natural, clear spoken Hindi with a warm, friendly young female tone, at a calm pace: ${text}` }] }
-        ],
-        generationConfig: {
-          responseModalities: ["AUDIO"],
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } }
-        }
-      })
-    });
-  } catch (_) {
-    throw new GeminiTtsError(0, "network", "Gemini tak request nahi pahunchi. Internet check karo.", "NETWORK");
-  }
-
-  if (!res.ok) {
-    let err = {};
-    try {
-      err = (await res.json()).error || {};
-    } catch (_) {}
-    const code = err.status || "";
-    throw new GeminiTtsError(
-      res.status,
-      code,
-      describeGeminiTtsError(res.status, code, err.message),
-      `${res.status}${code ? " " + String(code).toUpperCase() : ""}`
-    );
-  }
-
-  const data = await res.json();
-  const part = (data?.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData && p.inlineData.data);
-  if (!part) throw new GeminiTtsError(200, "no_audio", "Gemini ne awaaz nahi di. Dobara try karo.", "NO AUDIO");
-  const rate = Number((part.inlineData.mimeType || "").match(/rate=(\d+)/)?.[1]) || 24000;
-  return pcm16ToWavBlob(base64ToBytes(part.inlineData.data), rate);
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  } catch (_) {}
+  setLipSyncActive(false, 0);
 }
 
-async function speakWithGemini(text, voiceObj) {
-  const apiKey = getShreeApiKey();
-  if (!apiKey || classifyApiKey(apiKey) !== "gemini") {
-    throw new GeminiTtsError(0, "no_gemini_key", "Gemini voices ke liye Gemini API key chahiye. Gemini key paste karein.", "NO GEMINI KEY");
+function speakPhoneVoice(text) {
+  const clean = cleanSpeechText(text);
+  if (!clean) return;
+  setLipSyncActive(true, Math.min(12000, Math.max(1800, clean.length * 75)));
+  if (window.ShreeAndroidBridge && typeof window.ShreeAndroidBridge.speak === "function") {
+    window.ShreeAndroidBridge.speak(clean);
+  } else if ("speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(clean);
+    utter.lang = "hi-IN";
+    utter.rate = 0.95;
+    utter.pitch = 1.0;
+    utter.onend = () => setLipSyncActive(false, 0);
+    window.speechSynthesis.speak(utter);
   }
-  const savedModel = localStorage.getItem(SHREE_GEMINI_TTS_MODEL_STORAGE);
-  const models = [savedModel, ...GEMINI_TTS_MODELS].filter((m, i, arr) => m && arr.indexOf(m) === i);
-
-  let blob = null;
-  let lastErr = null;
-  for (const model of models) {
-    try {
-      blob = await geminiTtsRequest(text, voiceObj.geminiVoice || voiceObj.id, model, apiKey);
-      localStorage.setItem(SHREE_GEMINI_TTS_MODEL_STORAGE, model);
-      break;
-    } catch (e) {
-      lastErr = e;
-      if (e.status === 404) continue; // model nahi mila, agla try karo
-      break;
-    }
-  }
-  if (!blob) throw lastErr;
-  return playAudioBlob(blob, voiceObj.speed || 0.97);
-}
-
-function speakWithVoice(text, voice) {
-  return voice && voice.provider === "gemini" ? speakWithGemini(text, voice) : speakWithElevenLabs(text, voice);
-}
-
-if (languageVoiceSelectEl) {
-  languageVoiceSelectEl.addEventListener("change", () => {
-    const selectedKey = languageVoiceSelectEl.value;
-    const res = setActiveVoiceByName(selectedKey);
-    if (res.ok) {
-      speakResponse(res.message, "VOICE PACK");
-    }
-  });
 }
 
 /* ---------------- 1. IRONCLAD PERSISTENT MEMORY ---------------- */
@@ -826,10 +441,9 @@ function saveAnyApiKey(rawKey) {
   if (!key) return null;
   const kind = classifyApiKey(key);
   if (kind === "elevenlabs") {
-    localStorage.setItem(SHREE_ELEVENLABS_KEY_STORAGE, key);
     return {
-      label: "VOICE PACK",
-      message: "Ye ElevenLabs ki key hai, isliye ise voice ke liye save kar diya. Jawab ke liye Gemini ya OpenAI ki key alag se set karein."
+      label: "API SETUP",
+      message: "Ye ElevenLabs ki key hai. Ab awaaz phone ki apni hai, isliye iski zaroorat nahi. Jawab ke liye Gemini ya OpenAI ki key set karein."
     };
   }
   if (kind === "claude") {
@@ -843,9 +457,6 @@ function saveAnyApiKey(rawKey) {
 function migrateMisplacedKeys() {
   const key = getShreeApiKey();
   if (key && classifyApiKey(key) === "elevenlabs") {
-    if (!localStorage.getItem(SHREE_ELEVENLABS_KEY_STORAGE)) {
-      localStorage.setItem(SHREE_ELEVENLABS_KEY_STORAGE, key);
-    }
     localStorage.removeItem(SHREE_API_KEY_STORAGE);
     localStorage.removeItem(SHREE_API_KEY_STORAGE_OLD);
     localStorage.removeItem(SHREE_PROVIDER_STORAGE);
@@ -1349,29 +960,9 @@ function speakResponse(text, skillLabel = null) {
   if (!finalText) return;
 
   if (speechTextEl) speechTextEl.textContent = `"${finalText}"`;
-  const estDuration = Math.min(8000, Math.max(1800, finalText.length * 70));
-
+  shreeTrace(finalText, skillLabel);
   if (!STATE.voiceEnabled) return;
-
-  const activeVoice = getActiveVoice();
-  speakWithVoice(finalText, activeVoice).catch((err) => {
-    STATE.lastVoiceError = err;
-    if (err && err.code !== "no_key") {
-      setAvatarStatus(`VOICE ERROR: ${err.short || String(err.message || err).slice(0, 40)}`);
-    }
-    setLipSyncActive(true, estDuration);
-    if (window.ShreeAndroidBridge && typeof window.ShreeAndroidBridge.speak === "function") {
-      window.ShreeAndroidBridge.speak(finalText);
-    } else if ("speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(finalText);
-      utter.lang = activeVoice?.lang === "en" ? "en-IN" : "hi-IN";
-      utter.rate = activeVoice?.speed || STATE.voiceRate;
-      utter.pitch = STATE.voicePitch;
-      utter.onend = () => setLipSyncActive(false, 0);
-      window.speechSynthesis.speak(utter);
-    }
-  });
+  speakPhoneVoice(finalText);
 }
 
 /* ---------------- 7. ANDROID BRIDGE & SYSTEM TELEMETRY ---------------- */
@@ -1444,30 +1035,8 @@ async function handleCommand(rawText) {
 
   if (await shreeLocalSkills(input, lower)) return;
 
-  const voiceCmd = parseVoiceCommand(input);
-  if (voiceCmd) {
-    const result = setActiveVoiceByName(voiceCmd.name, voiceCmd.voiceId);
-    speakResponse(result.message, "VOICE PACK");
-    return;
-  }
-
   if (lower === "voice test" || lower === "awaaz test" || lower === "voice check") {
-    try {
-      const testVoice = getActiveVoice();
-      const provider = testVoice.provider === "gemini" ? "Gemini" : "ElevenLabs";
-      await speakWithVoice(`Namaste, main Shree hoon. Meri awaaz ab ${provider} se aa rahi hai.`, testVoice);
-      setAvatarStatus("VOICE TEST OK");
-      if (speechTextEl) speechTextEl.textContent = `"${provider} voice theek chal rahi hai."`;
-    } catch (err) {
-      speakResponse(`Voice test fail hua. ${err.message}`, "VOICE TEST");
-    }
-    return;
-  }
-
-  const elKeyMatch = input.match(/^(?:set\s+)?(?:eleven\s?labs|11\s?labs)\s+(?:api\s+)?(?:key\s+)?([^\s]+)$/i);
-  if (elKeyMatch) {
-    localStorage.setItem(SHREE_ELEVENLABS_KEY_STORAGE, elKeyMatch[1].trim());
-    speakResponse("ElevenLabs API key save ho gayi hai.", "VOICE PACK");
+    speakResponse("Namaste, main Shree hoon. Meri awaaz phone ki apni awaaz se aa rahi hai.", "VOICE TEST");
     return;
   }
 
@@ -1759,7 +1328,6 @@ if (bgCanvas && bgCtx) {
 }
 
 migrateMisplacedKeys();
-syncHiddenVoiceSelect(true);
 syncSubtitlesVisibility();
 if (STATE.focusMode) {
   setFocusAvatarOnly(true);
@@ -1920,5 +1488,54 @@ async function shreeLocalSkills(input, lower) {
     speakResponse(`${greet}! Abhi ${time} baje hain, ${date}. ${rems} reminder baaki hain aur ${notes} note saved hain.`, "DIGEST");
     return true;
   }
+  if (/^(jarvis doctor|doctor|system check)$/.test(lower)) {
+    const ok = (v) => (v ? "theek" : "nahi");
+    const hasBrain = Boolean(getShreeApiKey());
+    speakResponse(
+      `Awaaz ${ok(window.ShreeAndroidBridge || "speechSynthesis" in window)}, mic ${ok(window.ShreeAndroidBridge || window.webkitSpeechRecognition)}, dimaag key ${hasBrain ? "set hai" : "set nahi hai"}, ${readJsonStore(SHREE_NOTES_STORAGE, []).length} notes, ${readJsonStore(SHREE_REMINDERS_STORAGE, []).length} reminders.`,
+      "DOCTOR"
+    );
+    return true;
+  }
+  if (/^(skills|skills batao|kya kya kar sakti ho)$/.test(lower)) {
+    speakResponse("Main ye kar sakti hoon: reminder, note, mere notes, digest, doctor, day mode, dark mode, aur sawal-jawab.", "SKILLS");
+    return true;
+  }
+  if (/^(digest chalu|auto digest on)$/.test(lower) || /^(digest band|auto digest off)$/.test(lower)) {
+    const on = /chalu|on/.test(lower);
+    try { localStorage.setItem(SHREE_AUTO_DIGEST_STORAGE, on ? "1" : "0"); } catch (_) {}
+    speakResponse(on ? "Subah ka auto digest chalu kar diya." : "Auto digest band kar diya.", "DIGEST");
+    return true;
+  }
+  if (/^(accha jawab|sahi jawab|good answer)$/.test(lower) || /^(galat jawab|bura jawab|bad answer)$/.test(lower)) {
+    const good = /accha|sahi|good/.test(lower);
+    const traces = readJsonStore(SHREE_TRACES_STORAGE, []);
+    if (traces.length) {
+      traces[traces.length - 1].fb = good ? 1 : -1;
+      writeJsonStore(SHREE_TRACES_STORAGE, traces);
+    }
+    speakResponse(good ? "Shukriya!" : "Theek hai, sudhaar karungi.", "FEEDBACK");
+    return true;
+  }
   return false;
 }
+
+const SHREE_TRACES_STORAGE = "SHREE_TRACES_V1";
+const SHREE_AUTO_DIGEST_STORAGE = "SHREE_AUTO_DIGEST";
+function shreeTrace(text, label) {
+  const traces = readJsonStore(SHREE_TRACES_STORAGE, []);
+  traces.push({ t: text.slice(0, 300), l: label || "", ts: Date.now() });
+  writeJsonStore(SHREE_TRACES_STORAGE, traces.slice(-200));
+}
+
+// Subah ka digest (OpenJarvis ka morning-digest preset): din mein sirf ek baar, agar chalu kiya ho
+setTimeout(() => {
+  try {
+    const h = new Date().getHours();
+    const today = new Date().toDateString();
+    if (localStorage.getItem(SHREE_AUTO_DIGEST_STORAGE) === "1" && h >= 5 && h < 11 && localStorage.getItem("SHREE_LAST_DIGEST") !== today) {
+      localStorage.setItem("SHREE_LAST_DIGEST", today);
+      handleCommand("digest");
+    }
+  } catch (_) {}
+}, 4000);

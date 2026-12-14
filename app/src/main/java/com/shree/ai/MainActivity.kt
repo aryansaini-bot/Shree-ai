@@ -368,6 +368,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
 
         @JavascriptInterface
+        fun stopSpeaking() {
+            tts?.stop()
+        }
+
+        @JavascriptInterface
         fun executeAction(payloadJson: String): Boolean {
             return try {
                 val obj = JSONObject(payloadJson)
